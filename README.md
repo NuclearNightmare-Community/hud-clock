@@ -3,7 +3,7 @@
 A Nuclear Nightmare mod that shows the in-game time as `HH:MM` (24-hour, the Journal map's format) in the HUD's top-right corner during a match, so you don't have to open the Journal to see it. It's the first mod built on **Nucleus** (core): it connects to core and puts its text on the HUD through core's UI helpers. Spec: `_bmad-output/specs/spec-clock-v1/` in the workspace.
 
 - Scope `client`: each player runs it for themselves. It reads the time from the game's own sky (the replicated copy on a client), sends nothing over the network and reads nothing from other players.
-- Version 0.3.0, built for game V8.2.3 (build 26601774) and UE4SS `v3.0.1-1181-g83330635`. Needs Nucleus `>=0.9.0` (0.9.0, the first core with the settings service, or newer). The `>=` form is read by Nucleus 0.5.0 and newer (core story 18); an older core refuses it.
+- Version 0.3.1, built for game V8.3 (build 26967657) and UE4SS `v3.0.1-1181-g83330635`. Needs Nucleus `>=0.9.0` (0.9.0, the first core with the settings service, or newer). The `>=` form is read by Nucleus 0.5.0 and newer (core story 18); an older core refuses it.
 - License: MIT (`LICENSE`); changes: `CHANGELOG.md`; `build.ps1` stages the release package for the workspace's `tools/release/release.ps1`.
 
 ## Install
