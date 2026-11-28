@@ -2,6 +2,16 @@
 
 All notable changes to HUD Clock are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - unreleased
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Needs Nucleus 0.9.0 or newer (`>=0.9.0`).
+
+For players: the setting is named "Update Every N Game Minutes" (Title Case, like every mod's setting names now); nothing else changes.
+
+### Changed
+
+- UI design system story 18 (one capitalization rule, `docs/ui-style.md` in the workspace): the `updateEvery` setting's label is Title Case. The key, range and behaviour are unchanged.
+
 ## [0.3.1] - 2026-11-27
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Needs Nucleus 0.9.0 or newer (`>=0.9.0`).

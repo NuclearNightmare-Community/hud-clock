@@ -3,7 +3,7 @@
 A Nuclear Nightmare mod that shows the in-game time as `HH:MM` (24-hour, the Journal map's format) in the HUD's top-right corner during a match, so you don't have to open the Journal to see it. It's the first mod built on **Nucleus** (core): it connects to core and puts its text on the HUD through core's UI helpers. Spec: `_bmad-output/specs/spec-clock-v1/` in the workspace.
 
 - Scope `client`: each player runs it for themselves. It reads the time from the game's own sky (the replicated copy on a client), sends nothing over the network and reads nothing from other players.
-- Version 0.3.1, built for game V8.3 (build 26967657) and UE4SS `v3.0.1-1181-g83330635`. Needs Nucleus `>=0.9.0` (0.9.0, the first core with the settings service, or newer). The `>=` form is read by Nucleus 0.5.0 and newer (core story 18); an older core refuses it.
+- Version 0.3.2, built for game V8.3 (build 26967657) and UE4SS `v3.0.1-1181-g83330635`. Needs Nucleus `>=0.9.0` (0.9.0, the first core with the settings service, or newer). The `>=` form is read by Nucleus 0.5.0 and newer (core story 18); an older core refuses it.
 - License: MIT (`LICENSE`); changes: `CHANGELOG.md`; `build.ps1` stages the release package for the workspace's `tools/release/release.ps1`.
 
 ## Install
@@ -24,7 +24,7 @@ Launch only with the workspace's `tools/launch.ps1 -Instance <copy>`.
 
 | Setting | Type | Default | Range | Changeable | Label |
 |---|---|---|---|---|---|
-| `updateEvery` | int | 1 | 1–60 | anytime | Update every N game minutes |
+| `updateEvery` | int | 1 | 1–60 | anytime | Update Every N Game Minutes |
 
 The clock shows the minute rounded down to a multiple of N (10:07 shows 10:05 with N = 5; N = 60 shows whole hours) and changes the text only when that value changes. The setting is declared in `mod.json` and kept by Nucleus's settings service (Nucleus 0.9.0) in `Mods/HudClock/settings.json` (the Mod Manager edits it later; `deploy.ps1 -UpdateEvery N` writes it for tests). The clock reads it with `core.settings.get("updateEvery")` when it starts and watches it: a change shows at the next tick, with one `SETTING updateEvery=<n>` line. If it can't be read, one `WARN` and N = 1. A release ships no settings file; Nucleus uses the default until a value is changed. Test-only flags (`debug`, `profile`) are in `Scripts/dev.lua`, which only `deploy.ps1 -Test` writes (git-ignored, never shipped); the clock reads it as text and never runs it.
 
