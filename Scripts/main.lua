@@ -4,7 +4,8 @@
 -- boundary and the setting (AGENTS.md). Reads the time every 250 ms on the game thread (clock story 5: a game minute
 -- lasts 0.55 real s at Fast, so a once-a-second read skipped minutes); changes the text only when the time crosses an
 -- updateEvery boundary, and holds back a 1-2 boundary step back (a client's replication snap).
-local CORE, NEED, ME = "Nucleus", ">=0.9.0", "HudClock"
+local CORE, ME = "Nucleus", "HudClock"
+local NEED -- core's minimum version, read from the generated Scripts/need.lua (from mod.json dependsOn) once package.path is set below
 local ELEMENT = "clock.time"
 local PLACE = { host = "hud", corner = "top-right" }
 local TICK_MS = 250 -- under half the shortest game minute (0.55 s at Fast): every minute is read at every speed
@@ -20,6 +21,7 @@ local ok, client = pcall(require, CORE:lower() .. ".client")
 if not ok then print(("[%s] %s is not installed. %s will not run.\n"):format(ME, CORE, ME)) return end
 
 local time = require("time")
+NEED = require("need").need
 
 -- ---------------------------------------------------------------- settings
 -- updateEvery comes from Nucleus's settings service (core.settings, Nucleus 0.9.0): declared in mod.json, its value
