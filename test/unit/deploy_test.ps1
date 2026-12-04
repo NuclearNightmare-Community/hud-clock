@@ -105,9 +105,68 @@ Eq $m.settings.updateEvery.changeable 'anytime' 'mod.json: changeable anytime'
 Ok ($m.id -eq 'nuclearnightmare-community.hud-clock' -and $m.name -eq 'HudClock' -and $m.version -eq '0.3.2' -and $m.displayName -eq 'HUD Clock' -and $m.scope -eq 'client') 'mod.json: id, name, version, scope'
 Ok ($m.dependsOn[0].id -eq 'nuclearnightmare-community.nucleus' -and $m.dependsOn[0].version -eq '>=0.9.0') 'mod.json: dependsOn nuclearnightmare-community.nucleus >=0.9.0 (a minimum, core story 18; core.settings)'
 Ok ($m.ue4ss -eq 'v3.0.1-1181-g83330635' -and $m.game.version -eq 'V8.3' -and $m.game.build -eq '26967657') 'mod.json: ue4ss and game build'
-# The runtime need in main.lua equals dependsOn's minimum.
+# The runtime need comes from the generated Scripts/need.lua (release scripts story 2), not a literal in main.lua.
 $mainLua = Get-Content (Join-Path $repo 'Scripts\main.lua') -Raw
-Ok ($mainLua -match 'local CORE, NEED, ME = "Nucleus", ">=0.9.0", "HudClock"') 'main.lua: need = dependsOn (>=0.9.0)'
+Ok ($mainLua -match 'NEED = require\("need"\)\.need' -and $mainLua -notmatch '">=\d') 'main.lua: NEED comes from require("need"), no literal'
+$needLua = (Get-Content (Join-Path $repo 'Scripts\need.lua') -Raw).Replace("`r`n", "`n")
+Ok ($needLua -match ('(?m)^return \{ core = "nuclearnightmare-community\.nucleus", need = "' + [regex]::Escape($m.dependsOn[0].version) + '" \}$')) 'need.lua: equals mod.json dependsOn' $needLua
+$needTool = Find-NeedTool $repo
+if ($needTool) {
+    & pwsh -NoProfile -File $needTool -Repo $repo -Check | Out-Null
+    Eq $LASTEXITCODE 0 'need.lua: the workspace generator -Check agrees'
+}
+Ok ($ModScripts -contains 'need.lua') '$ModScripts lists need.lua'
+foreach ($s in 'build.ps1', 'deploy.ps1') {
+    $txt = Get-Content (Join-Path $repo $s) -Raw
+    Ok ($txt -match 'foreach \(\$f in \$ModScripts\)' -and $txt -match '(?m)^Update-NeedLua ') "$s stages `$ModScripts and runs Update-NeedLua first"
+}
+
+# ---------------------------------------------------------------- Update-NeedLua (a fake workspace: ws/mods/<name> is a git repo)
+$ws = Join-Path ([IO.Path]::GetTempPath()) ("clock-need-test-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    function New-FakeMod([string] $root, [bool] $withTool) {
+        $r = Join-Path $root 'mods\x'
+        New-Item -ItemType Directory -Force (Join-Path $r 'Scripts') | Out-Null
+        [IO.File]::WriteAllText((Join-Path $r 'mod.json'), '{"dependsOn":[{"id":"nuclearnightmare-community.nucleus","version":">=1.2.3"}]}')
+        & git -C $r init -q 2>&1 | Out-Null
+        & git -C $r -c user.name=t -c user.email=t@t commit -q --allow-empty -m init 2>&1 | Out-Null; & git -C $r add mod.json 2>&1 | Out-Null; & git -C $r -c user.name=t -c user.email=t@t commit -q -m mod 2>&1 | Out-Null
+        if ($withTool) {
+            $td = Join-Path $root 'tools\release'
+            New-Item -ItemType Directory -Force $td | Out-Null
+            # A stand-in generator: writes need.lua from mod.json like the real one (the real one has its own tests).
+            [IO.File]::WriteAllText((Join-Path $td 'need.ps1'), 'param($Repo) $null = New-Item -ItemType Directory -Force (Join-Path $Repo "Scripts"); $m = Get-Content (Join-Path $Repo "mod.json") -Raw | ConvertFrom-Json; [IO.File]::WriteAllText((Join-Path $Repo "Scripts/need.lua"), "return { need = `"$($m.dependsOn[0].version)`" }`n")')
+        }
+        $r
+    }
+    # Tool found: a stale file is regenerated, also from a worktree of the repo.
+    $r1 = New-FakeMod (Join-Path $ws 'a') $true
+    [IO.File]::WriteAllText((Join-Path $r1 'Scripts\need.lua'), 'return { need = ">=0.0.1" }')
+    Update-NeedLua $r1
+    Eq (Get-Content (Join-Path $r1 'Scripts\need.lua') -Raw).Trim() 'return { need = ">=1.2.3" }' 'Update-NeedLua: tool found -> stale need.lua regenerated'
+    & git -C $r1 worktree add -q (Join-Path $r1 '.worktrees\vt') -b vt 2>&1 | Out-Null
+    $wt = Join-Path $r1 '.worktrees\vt'
+    Eq (Find-NeedTool $wt) (Join-Path $ws 'a\tools\release\need.ps1') 'Find-NeedTool: from a worktree finds the workspace tool'
+    Update-NeedLua $wt
+    Ok (Test-Path (Join-Path $wt 'Scripts\need.lua')) 'Update-NeedLua: tool found from a worktree -> need.lua written there'
+    # Tool absent: files are left untouched.
+    $r2 = New-FakeMod (Join-Path $ws 'b') $false
+    [IO.File]::WriteAllText((Join-Path $r2 'Scripts\need.lua'), 'stale')
+    Update-NeedLua $r2
+    Eq (Get-Content (Join-Path $r2 'Scripts\need.lua') -Raw) 'stale' 'Update-NeedLua: tool absent -> need.lua untouched'
+    # Missing need.lua with a core dependsOn: throws, with or without the tool failing to run.
+    Remove-Item (Join-Path $r2 'Scripts\need.lua')
+    Throws { Update-NeedLua $r2 } 'Scripts/need.lua is missing' 'Update-NeedLua: missing need.lua, no tool -> throws'
+    Ok (-not (Test-Path (Join-Path $r2 'Scripts\need.lua'))) 'Update-NeedLua: tool absent -> nothing written'
+    # A repo outside a "mods" folder has no workspace.
+    $r3 = Join-Path $ws 'c\other\y'
+    New-Item -ItemType Directory -Force (Join-Path $r3 'Scripts') | Out-Null
+    & git -C $r3 init -q 2>&1 | Out-Null
+    Eq (Find-NeedTool $r3) $null 'Find-NeedTool: repo not under a mods folder -> none'
+    # No dependsOn on core: a missing need.lua is fine.
+    [IO.File]::WriteAllText((Join-Path $r2 'mod.json'), '{"dependsOn":[]}')
+    Update-NeedLua $r2
+    Ok $true 'Update-NeedLua: no core dependsOn -> no error'
+} finally { Remove-Item $ws -Recurse -Force -ErrorAction SilentlyContinue }
 
 # ---------------------------------------------------------------- mods.txt bytes
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("clock-deploy-test-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -195,7 +254,7 @@ try {
     Ok ($d.Code -eq 0) 'deploy: core 0.9.1 -> installed' $d.Out
     Eq (Txt) ("Nucleus : 1`r`nHudClock : 1`r`n" + $stockTxt) 'deploy: HudClock below Nucleus, above Keybinds'
     $files = @(Get-ChildItem (Join-Path $mods 'HudClock') -Recurse -File | ForEach-Object { $_.FullName.Substring((Join-Path $mods 'HudClock').Length + 1) } | Sort-Object)
-    Eq ($files -join ',') 'mod.json,Scripts\main.lua,Scripts\time.lua' 'deploy: exactly the clock files (no settings file, no dev.lua)'
+    Eq ($files -join ',') 'mod.json,Scripts\main.lua,Scripts\need.lua,Scripts\time.lua' 'deploy: exactly the clock files (no settings file, no dev.lua)'
     Ok (-not (Test-Path (Join-Path $mods 'HudClockDriver'))) 'deploy: no driver without -Test'
 
     # -UpdateEvery 5 writes Nucleus's values file; a redeploy without it keeps the file byte for byte.

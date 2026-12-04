@@ -10,6 +10,10 @@ Game: Nuclear Nightmare V8.3.3 (build 27145386). UE4SS: v3.0.1-1181-g83330635.
 
 - Re-verified on V8.3.3 (build 27145386, 2026-12-05; game-update spec story 3): the routine scenario passes on Tower Island (host). `mod.json` `game` names V8.3.3 and 27145386. For players: none.
 
+### Changed
+
+- Release scripts story 2: the core version this mod needs now comes from mod.json `dependsOn` through a generated `Scripts/need.lua` (written by the workspace's `tools/release/need.ps1` at build and deploy time) instead of a literal in `main.lua`.
+
 ## [0.3.2] - 2026-11-29
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Needs Nucleus 0.9.0 or newer (`>=0.9.0`).
