@@ -104,7 +104,7 @@ Eq $m.settings.updateEvery.label 'Update Every N Game Minutes' 'mod.json: the se
 Eq $m.settings.updateEvery.changeable 'anytime' 'mod.json: changeable anytime'
 Ok ($m.id -eq 'nuclearnightmare-community.hud-clock' -and $m.name -eq 'HudClock' -and $m.version -eq '0.3.2' -and $m.displayName -eq 'HUD Clock' -and $m.scope -eq 'client') 'mod.json: id, name, version, scope'
 Ok ($m.dependsOn[0].id -eq 'nuclearnightmare-community.nucleus' -and $m.dependsOn[0].version -eq '>=0.9.0') 'mod.json: dependsOn nuclearnightmare-community.nucleus >=0.9.0 (a minimum, core story 18; core.settings)'
-Ok ($m.ue4ss -eq 'v3.0.1-1181-g83330635' -and $m.game.version -eq 'V8.3' -and $m.game.build -eq '26967657') 'mod.json: ue4ss and game build'
+Ok ($m.ue4ss -eq 'v3.0.1-1181-g83330635' -and $m.game.version -eq 'V8.3.3' -and $m.game.build -eq '27145386') 'mod.json: ue4ss and game build'
 # The runtime need comes from the generated Scripts/need.lua (release scripts story 2), not a literal in main.lua.
 $mainLua = Get-Content (Join-Path $repo 'Scripts\main.lua') -Raw
 Ok ($mainLua -match 'NEED = require\("need"\)\.need' -and $mainLua -notmatch '">=\d') 'main.lua: NEED comes from require("need"), no literal'
