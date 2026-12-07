@@ -6,7 +6,7 @@
   mod.json version satisfies the clock's dependsOn (a minimum, not below the installed core's compat.floor;
   deploy-lib.ps1). -Force installs anyway, for the failure scenarios
   (the clock's own runtime check then has to catch it).
-  Installs ue4ss/Mods/HudClock/{mod.json, Scripts/main.lua, Scripts/time.lua}. The clock's setting lives in
+  Installs ue4ss/Mods/HudClock/{mod.json, Scripts/main.lua, Scripts/time.lua, Scripts/need.lua}. The clock's setting lives in
   Mods/HudClock/settings.json, the values file Nucleus's settings service keeps (Nucleus 0.9.0): -UpdateEvery writes it
   ({"updateEvery":N}); without it an existing settings.json survives the redeploy untouched (it is the player's).
   Writes "HudClock : 1" into mods.txt right below Nucleus's line and above "Keybinds : 1", moving it there if it was
@@ -39,6 +39,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'deploy-lib.ps1')
+Update-NeedLua $PSScriptRoot
 
 $CoreId   = 'nuclearnightmare-community.nucleus' # core's mod id (distribution story 13, mod-ids.md)
 $CoreName = 'Nucleus' # core's folder and mods.txt name: the one place this script spells it

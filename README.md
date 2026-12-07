@@ -132,7 +132,7 @@ Afterwards `./check.ps1 -Instance $copy -Scenario hand` checks the log: connecte
 | Path | What |
 |---|---|
 | `mod.json` | The manifest (id, version, scope, game build, UE4SS, `dependsOn`, `settings`) |
-| `Scripts/main.lua`, `Scripts/time.lua` | The mod (what ships) |
+| `Scripts/main.lua`, `Scripts/time.lua`, `Scripts/need.lua` | The mod (what ships; `need.lua` is generated from mod.json `dependsOn`, never edited by hand) |
 | `deploy.ps1`, `deploy-lib.ps1` | Install/remove; the lib holds the version-need check, `mods.txt` editing, `settings.json` (`-UpdateEvery`) and `dev.lua` (`-Test`) |
 | `check.ps1`, `run.ps1`, `test.ps1` | Judge a log, run a scenario, run the unit tests |
 | `test/HudClockDriver/` | The test driver (never shipped) |

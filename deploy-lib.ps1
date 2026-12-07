@@ -11,7 +11,7 @@
 
 # The Scripts/ files a deploy installs and a release ships under ue4ss/Mods/<name>/Scripts/ (deploy.ps1 and
 # build.ps1 both use this list). No settings file ships: Nucleus keeps the values in Mods/<name>/settings.json.
-$ModScripts = 'main.lua', 'time.lua'
+$ModScripts = 'main.lua', 'time.lua', 'need.lua'
 
 # ConvertTo-Semver '0.2.0' -> @{ Major = 0; Minor = 2; Patch = 0 }, or $null when the text isn't plain semver
 # (ASCII digits only, 1-9 per part, nothing after the patch, not even a newline).
@@ -163,4 +163,36 @@ function Write-ModsTxt {
     param([Parameter(Mandatory)] [string] $Path, [Parameter(Mandatory)] $File, [AllowEmptyCollection()] [string[]] $Lines = @())
     $text = ($Lines -join $File.Newline) + $(if ($File.Trailing -and $Lines.Count) { $File.Newline } else { '' })
     [IO.File]::WriteAllText($Path, $text, [Text.UTF8Encoding]::new([bool]$File.Bom))
+}
+
+# Find-NeedTool <repo> -> the workspace's tools/release/need.ps1 for a mod repo or worktree, or $null. The repo's git
+# common dir is <ws>/mods/<name>/.git (also from a worktree); the main checkout is its parent, and only when that sits
+# in a folder named "mods" is the workspace the folder above. Not found (CI, a release clone at a tag): $null.
+function Find-NeedTool {
+    param([Parameter(Mandatory)] [string] $Repo)
+    $common = & git -C $Repo rev-parse --path-format=absolute --git-common-dir 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $common) { return $null }
+    $checkout = Split-Path -Parent ([string]$common).Trim()
+    $modsDir = Split-Path -Parent $checkout
+    if (-not $modsDir -or (Split-Path -Leaf $modsDir) -ne 'mods') { return $null }
+    $tool = Join-Path (Split-Path -Parent $modsDir) 'tools\release\need.ps1'
+    if (Test-Path -LiteralPath $tool -PathType Leaf) { return $tool }
+    return $null
+}
+
+# Update-NeedLua <repo>: regenerates Scripts/need.lua from mod.json dependsOn with the workspace tool when it is found
+# (nothing is written when it is not: CI and a release build at a tag only check), then throws when mod.json depends
+# on core and Scripts/need.lua is still missing. -CoreId is core's mod id.
+function Update-NeedLua {
+    param([Parameter(Mandatory)] [string] $Repo, [string] $CoreId = 'nuclearnightmare-community.nucleus')
+    $tool = Find-NeedTool $Repo
+    if ($tool) {
+        $out = & pwsh -NoProfile -File $tool -Repo $Repo 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "need.ps1 failed: $($out -join ' ')" }
+    }
+    $manifest = Get-Content -LiteralPath (Join-Path $Repo 'mod.json') -Raw | ConvertFrom-Json
+    $dep = @($manifest.dependsOn | Where-Object { $_.id -is [string] -and $_.id.ToLowerInvariant() -eq $CoreId })[0]
+    if ($dep -and -not (Test-Path -LiteralPath (Join-Path $Repo 'Scripts\need.lua') -PathType Leaf)) {
+        throw "Scripts/need.lua is missing: mod.json depends on $CoreId, and the workspace's tools/release/need.ps1 was not found to generate it"
+    }
 }
