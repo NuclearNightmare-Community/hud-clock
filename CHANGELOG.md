@@ -4,6 +4,8 @@ All notable changes to HUD Clock are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
 Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635.
 
 ### Verified
