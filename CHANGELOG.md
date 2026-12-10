@@ -15,6 +15,8 @@ Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635.
 
 ### Changed
 
+- `mod.json` `game.unverified` is `allow`: the mod keeps running on game builds it hasn't been verified on yet (V8.3.6, build 27286658, came out 2026-12-10) instead of being held back. For players: the mod keeps working right after a game update, before it has been re-checked.
+
 - Release scripts story 2: the core version this mod needs now comes from mod.json `dependsOn` through a generated `Scripts/need.lua` (written by the workspace's `tools/release/need.ps1` at build and deploy time) instead of a literal in `main.lua`.
 
 ## [0.3.2] - 2026-11-29
