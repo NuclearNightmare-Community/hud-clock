@@ -4,6 +4,8 @@ All notable changes to HUD Clock are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
 ### Changed
 
 - Tests: the `mod.json` checks read the version and check the game fields by shape, not pinned to one release or build (2 checks had gone stale). For players: none.
