@@ -149,7 +149,7 @@ $expect = @{
     # the moon with the countdown wrapping to dawn, then Time again. Screenshots are judged by hand (contact sheet).
     'daylight' = $driven + @(
         "\[$C\] MODE Time\s*$", "\[$C\] SETTING mode=Daylight\s*$", "\[$C\] SETTING mode=Time\s*$"
-        "\[$C\] VISIBLE sun \d+:\d\d \(daylight\)", "\[$C\] ICON moon "
+        "\[$C\] ICON sun \d+:\d\d until dusk", "\[$C\] ICON moon \d+:\d\d until dawn"
         "\[$D\] OK ICONDRAWN d1-time ", "\[$D\] OK ONE d1-time ", "\[$D\] OK MATCHES d1-time ", "\[$D\] OK CORNER d1-time "
         "\[$D\] OK SETFOR d1 mode=Daylight ", "\[$D\] OK COUNTDOWN d1-day ", "\[$D\] OK SUN d1-day "
         "\[$D\] OK NEARZERO d1 ", "\[$D\] OK NIGHT d1 ", "\[$D\] OK MOON d1 ", "\[$D\] OK WRAP d1 ", "\[$D\] OK WRAPJUMP d1 "

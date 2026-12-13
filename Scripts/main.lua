@@ -174,7 +174,7 @@ local function start(core)
             if timing then cost.set = cost.set + (micros() - t1) end
             cost.sets = cost.sets + 1
             lastKey, last = key, nil
-            if flipped then log.info("ICON %s (%s, %s to %s)", day and "sun" or "moon", text, day and "until dusk" or "until dawn", day and "dusk" or "dawn") end
+            if flipped then log.info("ICON %s (%s until %s)", day and "sun" or "moon", text, day and "dusk" or "dawn") end
             log.debug("SHOW %s %s", day and "sun" or "moon", text)
             if not visible then log.info("VISIBLE %s %s (daylight)", day and "sun" or "moon", text) end
         end
