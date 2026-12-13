@@ -1032,6 +1032,7 @@ local function buildDaylightBunker()
     waitWorld("b1", "L_BunkerOne", 200)
     touchdownRetry("b1", 240)
     skies("b1")
+    settleFor("b1-load", 30) -- the level is still streaming in and its LOADING overlay covers the HUD in a shot
     timeModeChecks("b1-time")
     shot("b1-time")
     setMode("b1", "Daylight")
