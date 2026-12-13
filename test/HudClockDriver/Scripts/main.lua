@@ -60,6 +60,8 @@ os.remove(REQ); os.remove(DONE)
 local MENU_MAP = "/Game/Maps/NewMainMenu"
 local MATCH_MAP = "/Game/Maps/SmallLoweIsland/SmallMap"
 local TEXT_SHORT = "WBP_" .. CORE .. "Text_C"
+local PANEL_SHORT = "WBP_" .. CORE .. "Panel_C"
+local BOX_TAG = CORE:lower() .. ":" .. CLOCK .. ":clock.box"
 local TAG = CORE:lower() .. ":" .. CLOCK .. ":" .. ELEMENT
 local GAP = 16 -- core's "normal" gap: the clock's corner inset in canvas units
 local TO_HMS = "Time Of Day to H/M/S"
@@ -133,23 +135,39 @@ local function clockWidgets()
     if not hud then return nil, 0, nil end
     local okC, canvas = pcall(function() return hud.OwningCanvas end)
     if not okC or not valid(canvas) then return nil, 0, hud end
-    local first, n = nil, 0
+    local first, n, box = nil, 0, nil
     for i = 0, canvas:GetChildrenCount() - 1 do
         local c = canvas:GetChildAt(i)
         if valid(c) and c:GetClass():GetFName():ToString() == TEXT_SHORT then
             local ok, t = pcall(function() return c.ToolTipText:ToString() end)
             if ok and t == TAG then n = n + 1; first = first or c end
+        elseif valid(c) and c:GetClass():GetFName():ToString() == PANEL_SHORT then
+            -- With core's icon support the clock's text sits in a horizontal panel (daylight story 1): the icon, then the text.
+            local okP, pt = pcall(function() return c.CoreTag:ToString() end)
+            if okP and pt == BOX_TAG then
+                box = box or c
+                local okB, hbox = pcall(function() return c.HBox end)
+                if okB and valid(hbox) then
+                    for j = 0, hbox:GetChildrenCount() - 1 do
+                        local t = hbox:GetChildAt(j)
+                        if valid(t) and t:GetClass():GetFName():ToString() == TEXT_SHORT then
+                            local ok2, tag = pcall(function() return t.ToolTipText:ToString() end)
+                            if ok2 and tag == TAG then n = n + 1; first = first or t end
+                        end
+                    end
+                end
+            end
         end
     end
-    return first, n, hud
+    return first, n, hud, box
 end
 local function textOf(w) local ok, t = pcall(function() return w.Text:GetText():ToString() end) return ok and t or nil end
 local function hiddenVis(v) return v == 1 or v == 2 end -- ESlateVisibility Collapsed, Hidden
 
 -- One snapshot: { widgets, text, collapsed, hudVisible, drawn }.
 local function state()
-    local w, n, hud = clockWidgets()
-    local st = { widgets = n, hud = hud ~= nil }
+    local w, n, hud, box = clockWidgets()
+    local st = { widgets = n, hud = hud ~= nil, box = box ~= nil }
     if hud then st.hudVisible = not hiddenVis(tonumber(hud:GetVisibility())) end
     if w then
         st.text = textOf(w)
@@ -157,7 +175,7 @@ local function state()
         st.path = pathOf(w)
     end
     st.drawn = n >= 1 and st.collapsed == false and st.hudVisible == true
-    return st, w, hud
+    return st, box or w, hud -- the corner is the panel's when the clock has one
 end
 local function stateText(st)
     return string.format("widgets=%d text=%s collapsed=%s hudVisible=%s drawn=%s", st.widgets, tostring(st.text),

@@ -528,6 +528,15 @@ end
 local function withImage(core)
     local I = { calls = {}, els = {} }
     core.has = function(n) return n == "ui.image.file" end
+    I.panels = {}
+    core.ui.panel = {
+        create = function(spec)
+            local h = {}
+            I.panels[#I.panels + 1] = { h = h, spec = spec }
+            return h
+        end,
+        remove = function(h) I.removed = h end,
+    }
     core.ui.image = {
         create = function(spec)
             I.calls[#I.calls + 1] = { "create", spec }
@@ -550,8 +559,12 @@ do -- Daylight by day: sun and the time to dusk; the flip to a moon and the wrap
     connect(core)
     eq(#lines("^%[HudClock%] MODE Daylight$"), 1, "daylight: MODE line")
     local c = I.calls[1][2]
-    ok(c.id == "clock.icon" and c.place.host == "hud" and c.place.side == "left" and c.place.near ~= nil and c.image.file == "Icons/clock.png",
-        "icon: created beside the text, left of it")
+    local ps = I.panels[1].spec
+    ok(#I.panels == 1 and ps.id == "clock.box" and ps.layout == "horizontal" and ps.place.corner == "top-right" and ps.place.host == "hud"
+        and ps.style.background == "none" and ps.style.padding == "none", "panel: one horizontal box in the top-right corner, no background or padding")
+    ok(c.id == "clock.icon" and c.place.panel == I.panels[1].h and c.image.file == "Icons/clock.png", "icon: created first in the panel")
+    local tspec = U.calls[1][2]
+    ok(tspec.id == "clock.time" and tspec.place.panel == I.panels[1].h and tspec.place.corner == nil, "text: created in the panel, after the icon")
     ok(I.calls[2][1] == "setVisible" and I.calls[2][2] == false, "icon: created hidden")
     W.sky = daySky(1500, 600, 1800)
     tick()
@@ -624,6 +637,20 @@ do -- Sky without usable Dawn/Dusk: Time mode, one WARN. A missing sky behaves a
     connect(core)
     tick(2)
     eq(#lines("WARN"), 0, "no sky in daylight mode: hidden, no WARN")
+end
+
+do -- The icon's panel can't be made: the text alone in the corner as before, one WARN, both modes still work.
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    withImage(core)
+    core.ui.panel.create = function() error("boom") end
+    connect(core)
+    local tspec = core.ui.calls[1][2]
+    ok(tspec.id == "clock.time" and tspec.place.corner == "top-right" and tspec.place.panel == nil, "panel fails: the text is created in the corner")
+    eq(#lines("WARN could not create the icon's panel"), 1, "panel fails: one WARN")
+    W.sky = daySky(1500, 600, 1800)
+    tick()
+    eq(core.ui.els[next(core.ui.els)].text, "3:00", "panel fails: daylight still shows the countdown")
 end
 
 do -- An old core without ui.image.file: no icon, the text works in both modes.

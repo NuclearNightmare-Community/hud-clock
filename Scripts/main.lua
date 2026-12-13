@@ -8,6 +8,7 @@ local CORE, ME = "Nucleus", "HudClock"
 local NEED -- core's minimum version, read from the generated Scripts/need.lua (from mod.json dependsOn) once package.path is set below
 local ELEMENT = "clock.time"
 local ICON_ID = "clock.icon"
+local BOX_ID = "clock.box"
 local PLACE = { host = "hud", corner = "top-right" }
 local TICK_MS = 250 -- under half the shortest game minute (0.55 s at Fast): every minute is read at every speed
 local COST_EVERY = 240 -- ticks per DEBUG cost line: one a minute
@@ -81,21 +82,34 @@ local function start(core)
     end
     if core.ref and core.deref and core.free then time.useHandles(core.ref, core.deref, core.free) end
 
-    local okC, el = pcall(ui.create, { id = ELEMENT, text = "", place = PLACE })
-    if not okC then log.error("could not create the clock element: %s. %s will not run.", tostring(el), ME) return end
-    ui.setVisible(el, false) -- hidden until there's a time to show
-
-    -- The icon, left of the time. Optional: any problem leaves the clock without one (one WARN), never without its text.
+    -- With core's image support the clock is a horizontal panel, the icon then the text (place = { panel = box }); the
+    -- panel has no background or padding, so the text looks as it did. Optional: any problem leaves the clock as before,
+    -- the text alone in the corner (one WARN), never without its text.
     local img = type(core.ui.image) == "table" and core.ui.image or nil
-    local icon, iconKey
-    if img and type(core.has) == "function" and core.has("ui.image.file") then
-        local okI, h = pcall(img.create, { id = ICON_ID, place = { host = "hud", near = el, side = "left", gap = "tight" },
-            image = { file = ICON_FILE.clock, minPx = ICON_BOUNDS.minPx, maxPx = ICON_BOUNDS.maxPx }, size = ICON_SIZE })
-        if okI then icon, iconKey = h, "clock"; pcall(img.setVisible, icon, false)
-        else log.warn("could not create the icon (%s); the clock shows no icon", tostring(h)) end
+    local pan = type(core.ui.panel) == "table" and core.ui.panel or nil
+    local box, icon, iconKey, el
+    if img and pan and type(core.has) == "function" and core.has("ui.image.file") then
+        local okB, h = pcall(pan.create, { id = BOX_ID, place = PLACE, style = { background = "none", padding = "none" }, layout = "horizontal", gap = "tight" })
+        if okB then
+            box = h
+            local okI, ih = pcall(img.create, { id = ICON_ID, place = { panel = box },
+                image = { file = ICON_FILE.clock, minPx = ICON_BOUNDS.minPx, maxPx = ICON_BOUNDS.maxPx }, size = ICON_SIZE })
+            if okI then icon, iconKey = ih, "clock"; pcall(img.setVisible, icon, false)
+            else log.warn("could not create the icon (%s); the clock shows no icon", tostring(ih)) end
+        else log.warn("could not create the icon's panel (%s); the clock shows no icon", tostring(h)) end
+        if box and not icon then pcall(pan.remove, box); box = nil end
     else
         log.info("no icons: %s's ui.image.file is not available (needs Nucleus 0.33.0)", CORE)
     end
+    local okC
+    okC, el = pcall(ui.create, { id = ELEMENT, text = "", place = box and { panel = box } or PLACE })
+    if not okC then
+        if icon then pcall(img.remove, icon) end
+        if box then pcall(pan.remove, box) end
+        log.error("could not create the clock element: %s. %s will not run.", tostring(el), ME)
+        return
+    end
+    ui.setVisible(el, false) -- hidden until there's a time to show
     local function setIcon(key)
         if not icon or key == iconKey then return end
         local okS, err = pcall(img.set, icon, { image = { file = ICON_FILE[key], minPx = ICON_BOUNDS.minPx, maxPx = ICON_BOUNDS.maxPx } })
