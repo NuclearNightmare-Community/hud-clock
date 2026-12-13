@@ -875,6 +875,22 @@ local function settleFor(phase, seconds)
         return function() return os.clock() - t >= seconds end, seconds + 5, phase .. " settle"
     end)
 end
+-- The match starts in the plane's dark cargo bay; for a shot that shows the light, put the player 1 km up in the open
+-- sky (host, test only) looking at the horizon, so the sky and the light on the cloud-free scene are in the picture.
+local function toSky(phase)
+    step(phase .. ": to the open sky", function()
+        local p = pc()
+        local okP, pawn = pcall(function() return p:K2_GetPawn() end)
+        if not (okP and valid(pawn)) then okP, pawn = pcall(function() return p.Pawn end) end
+        if not check(okP and valid(pawn), "SKYVIEW %s the player's pawn found", phase) then return end
+        local loc = pawn:K2_GetActorLocation()
+        local okT = pcall(function() return pawn:K2_TeleportTo({ X = loc.X, Y = loc.Y, Z = loc.Z + 100000 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
+        pcall(function() p:SetControlRotation({ Pitch = 8, Yaw = 90, Roll = 0 }) end)
+        local nl = pawn:K2_GetActorLocation()
+        check(okT and nl.Z > loc.Z + 50000, "SKYVIEW %s teleported %.0f -> %.0f cm up", phase, loc.Z, nl.Z)
+        return after(1.5), 5, "sky view settle"
+    end)
+end
 local function setMode(phase, value)
     step(phase .. ": setFor mode=" .. value, function()
         local cs = S.core and S.core.settings
@@ -968,6 +984,7 @@ local function bothModes(phase, mapPart)
     shot(phase .. "-time")
     setMode(phase, "Daylight")
     dayChecks(phase .. "-day")
+    toSky(phase .. "-day")
     shot(phase .. "-daylight-day")
 end
 
@@ -979,9 +996,10 @@ local function buildDaylight()
     skies("d1")
     bothModes("d1")
     flipChecks("d1")
-    settleFor("d1-after-flip", 3)
+    toSky("d1-flip")
     shot("d1-daylight-night-flip")
-    settleFor("d1-night", 12)
+    settleFor("d1-night", 6)
+    toSky("d1-later")
     shot("d1-daylight-night-later")
     setMode("d1", "Time")
     timeModeChecks("d1-back")
@@ -999,6 +1017,7 @@ local function buildDaylightBunker()
     shot("b1-time")
     setMode("b1", "Daylight")
     dayChecks("b1-day")
+    toSky("b1-day")
     shot("b1-daylight")
     -- On Bunker only the icon and the countdown following the sky's Time of Day are checked: set the time to night.
     step("b1: to night", function()
@@ -1016,6 +1035,7 @@ local function buildDaylightBunker()
         check(d ~= nil and got ~= nil and (got == d.minutes or got == d.minutes + 1 or got == d.minutes - 1), "COUNTDOWN b1-night text %s is the game time to dawn (sky says %s)", tostring(st.text), d and hm(d.minutes) or "?")
         check(ist.drawn and ist.tex ~= S.sunTex, "MOON b1-night the icon is not the sun (%s vs %s)", tostring(ist.tex), tostring(S.sunTex))
     end)
+    toSky("b1-night")
     shot("b1-daylight-night")
 end
 
