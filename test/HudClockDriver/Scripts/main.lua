@@ -786,13 +786,241 @@ local function buildPairClient()
     clockShown("pair-end", 1, 2)
 end
 
+-- ---------------------------------------------------------------- daylight (daylight story 1)
+-- daylight: Tower Island (the match map), as host. Time mode (clock icon + HH:MM), then the mode is changed through core.settings
+-- (setFor, no restart) to Daylight: sun by day with the game time until dusk, then Time of Day is set just before dusk: the
+-- icon flips to the moon at the moment the countdown reaches zero and the countdown wraps to the time until dawn; then back
+-- to Time. daylight-bunker: the same on Bunker's level (opened directly; Bunker's pak is installed as a base pak): both modes
+-- draw and follow that sky. Screenshots ("shot" requests; the VM runner saves them) at each state.
+local IMG_SHORT = "WBP_" .. CORE .. "Image_C"
+local ICON_TAG = CORE:lower() .. ":" .. CLOCK .. ":clock.icon"
+local BUNKER_MAP = "/Game/Mods/Bunker/Maps/L_BunkerOne"
+
+-- The icon's widget, by core's tag (CoreTag), anywhere in the live widgets.
+local function iconWidget()
+    local list = FindAllOf(IMG_SHORT) or {}
+    local first, n = nil, 0
+    for _, w in ipairs(list) do
+        if valid(w) then
+            local ok, t = pcall(function() return w.CoreTag:ToString() end)
+            if ok and t == ICON_TAG then n = n + 1; first = first or w end
+        end
+    end
+    return first, n
+end
+-- The icon's texture (its full name, nil when none), whether it is drawn (visible, tint alpha above 0).
+local function iconState()
+    local w, n = iconWidget()
+    local st = { widgets = n }
+    if w then
+        st.collapsed = hiddenVis(tonumber(w:GetVisibility()))
+        local okT, tex = pcall(function() return w.Img.Brush.ResourceObject end)
+        st.tex = (okT and valid(tex)) and pathOf(tex) or nil
+        local okA, a = pcall(function() return w.Img.ColorAndOpacity.A end)
+        st.alpha = okA and a or nil
+        local okR, r = pcall(function() return w.Img.ColorAndOpacity.R end)
+        st.red = okR and r or nil
+    end
+    st.drawn = w ~= nil and st.collapsed == false and st.tex ~= nil and (st.alpha == nil or st.alpha > 0)
+    return st, w
+end
+local function iconText(st)
+    return string.format("widgets=%d tex=%s collapsed=%s alpha=%s drawn=%s", st.widgets, tostring(st.tex), tostring(st.collapsed), tostring(st.alpha), tostring(st.drawn))
+end
+
+-- The sky's day and what the countdown must read, by the same numbers (independent of the mod's code): units to the next
+-- change * 0.6, rounded up.
+local function skyDay()
+    local s = sky()
+    if not s then return nil end
+    local tod, dawn, dusk = s["Time of Day"], s["Dawn Time"], s["Dusk Time"]
+    if type(tod) ~= "number" or type(dawn) ~= "number" or type(dusk) ~= "number" then return nil end
+    local t = tod % 2400
+    local day
+    if dawn < dusk then day = t >= dawn and t < dusk else day = t >= dawn or t < dusk end
+    local target = day and dusk or dawn
+    local units = (target - t) % 2400
+    return { tod = t, dawn = dawn, dusk = dusk, day = day, minutes = math.max(1, math.ceil(units * 6 / 10 - 1e-9)) }
+end
+local function hm(minutes) return string.format("%d:%02d", minutes // 60, minutes % 60) end
+local function minutesOfText(text) local h, m = tostring(text):match("^(%d+):(%d%d)$") return h and (tonumber(h) * 60 + tonumber(m)) or nil end
+
+local function shot(label)
+    step("shot " .. label, function()
+        say("SHOT %s", label)
+        return request("shot " .. label), 30, "shot " .. label
+    end)
+end
+local function settleFor(phase, seconds)
+    step(phase .. ": settle", function()
+        local t = os.clock()
+        return function() return os.clock() - t >= seconds end, seconds + 5, phase .. " settle"
+    end)
+end
+local function setMode(phase, value)
+    step(phase .. ": setFor mode=" .. value, function()
+        local cs = S.core and S.core.settings
+        local okS, r, why = pcall(function() return cs.setFor(CLOCK, "mode", value) end)
+        check(okS and r == true, "SETFOR %s mode=%s (%s)", phase, value, okS and (r == true and "ok" or tostring(why)) or tostring(r))
+    end)
+    settleFor(phase .. " mode", 2) -- the mod's watcher polls every 500 ms
+end
+local function setTod(phase, tod)
+    step(phase .. ": Time of Day " .. tod, function()
+        local s = sky()
+        if not check(s ~= nil, "SKY %s live sky found", phase) then return end
+        s["Time of Day"] = tod
+        say("FORCE %s Time of Day -> %.2f", phase, tod)
+    end)
+end
+
+-- Time mode: the clock icon next to HH:MM.
+local function timeModeChecks(phase)
+    clockShown(phase)
+    step(phase .. ": time icon", function()
+        local ist = iconState()
+        say("ICON %s %s", phase, iconText(ist))
+        check(ist.widgets == 1 and ist.drawn, "ICONDRAWN %s the icon is drawn (%s)", phase, iconText(ist))
+        S.clockTex = ist.tex
+    end)
+end
+
+-- Daylight by day: a sun (not the clock's texture), the countdown until dusk matching the sky.
+local function dayChecks(phase)
+    step(phase .. ": daylight day wait", function()
+        return function()
+            local st, d = state(), skyDay()
+            return st.drawn and d and d.day and minutesOfText(st.text) ~= nil
+        end, 15, phase .. " daylight text by day"
+    end)
+    step(phase .. ": daylight day check", function()
+        local st, d, ist = state(), skyDay(), iconState()
+        say("STATE %s %s | sky day=%s minutes=%s | icon %s", phase, stateText(st), tostring(d and d.day), tostring(d and hm(d.minutes)), iconText(ist))
+        check(st.widgets == 1, "ONE %s exactly one clock widget (found %d)", phase, st.widgets)
+        local got = minutesOfText(st.text)
+        check(d ~= nil and d.day and got ~= nil and (got == d.minutes or got == d.minutes + 1), "COUNTDOWN %s text %s is the game time to dusk (sky says %s)", phase, tostring(st.text), d and hm(d.minutes) or "?")
+        check(ist.drawn and ist.tex ~= S.clockTex, "SUN %s the icon is drawn and is not the clock's texture (%s vs %s)", phase, tostring(ist.tex), tostring(S.clockTex))
+        S.sunTex = ist.tex
+    end)
+end
+
+-- Just before dusk, then past it: the icon flips to the moon and the countdown wraps to the time to dawn.
+local function flipChecks(phase)
+    step(phase .. ": near dusk", function()
+        local s, d = sky(), skyDay()
+        if not check(s ~= nil and d ~= nil, "SKY %s live sky with Dawn/Dusk Time", phase) then return end
+        say("SKYTIMES %s dawn=%.2f dusk=%.2f", phase, d.dawn, d.dusk)
+        local near = (d.dusk - 4) % 2400 -- 4 units = 2.4 game minutes before dusk
+        s["Time of Day"] = near
+        say("FORCE %s Time of Day -> %.2f (dusk %.2f)", phase, near, d.dusk)
+        S.flip = { sampled = {}, preMin = nil }
+        return function()
+            local st, d2, ist = state(), skyDay(), iconState()
+            if d2 and d2.day and st.drawn then
+                local m = minutesOfText(st.text)
+                if m then S.flip.preMin = m end
+                S.flip.preTex = ist.tex
+            end
+            return d2 ~= nil and not d2.day and st.drawn
+        end, 40, phase .. " the sky reaches dusk"
+    end)
+    step(phase .. ": flipped wait", function()
+        return function()
+            local ist = iconState()
+            return ist.drawn and ist.tex ~= nil and ist.tex ~= S.flip.preTex
+        end, 10, phase .. " the icon changes after dusk"
+    end)
+    step(phase .. ": flip check", function()
+        local st, d, ist = state(), skyDay(), iconState()
+        say("STATE %s %s | sky day=%s minutes=%s | icon %s | before the flip: %s %s", phase, stateText(st), tostring(d and d.day), tostring(d and hm(d.minutes)),
+            iconText(ist), tostring(S.flip.preMin and hm(S.flip.preMin)), tostring(S.flip.preTex))
+        local got = minutesOfText(st.text)
+        check(S.flip.preMin ~= nil and S.flip.preMin <= 3, "NEARZERO %s the countdown ran down to %s before the flip", phase, S.flip.preMin and hm(S.flip.preMin) or "?")
+        check(d ~= nil and not d.day, "NIGHT %s the sky is past dusk", phase)
+        check(ist.drawn and ist.tex ~= S.flip.preTex and ist.tex ~= S.clockTex, "MOON %s the icon changed to a third texture (%s; sun %s, clock %s)", phase, tostring(ist.tex), tostring(S.flip.preTex), tostring(S.clockTex))
+        check(got ~= nil and d ~= nil and (got == d.minutes or got == d.minutes + 1 or got == d.minutes - 1), "WRAP %s text %s is the game time to dawn (sky says %s)", phase, tostring(st.text), d and hm(d.minutes) or "?")
+        check(got ~= nil and S.flip.preMin ~= nil and got > S.flip.preMin + 30, "WRAPJUMP %s the countdown jumped up at the flip (%s -> %s)", phase, S.flip.preMin and hm(S.flip.preMin) or "?", tostring(st.text))
+        S.moonTex = ist.tex
+    end)
+end
+
+local function bothModes(phase, mapPart)
+    -- Time mode first (the setting's default), then Daylight by setFor, then back to Time.
+    timeModeChecks(phase .. "-time")
+    shot(phase .. "-time")
+    setMode(phase, "Daylight")
+    dayChecks(phase .. "-day")
+    shot(phase .. "-daylight-day")
+end
+
+local function buildDaylight()
+    waitWorld("menu1", "NewMainMenu", 120)
+    waitHud("menu1", 60)
+    notDrawn("menu1")
+    enterMatch("d1")
+    skies("d1")
+    bothModes("d1")
+    flipChecks("d1")
+    settleFor("d1-after-flip", 3)
+    shot("d1-daylight-night-flip")
+    settleFor("d1-night", 12)
+    shot("d1-daylight-night-later")
+    setMode("d1", "Time")
+    timeModeChecks("d1-back")
+end
+
+local function buildDaylightBunker()
+    waitWorld("menu1", "NewMainMenu", 120)
+    waitHud("menu1", 60)
+    travel("b1", BUNKER_MAP, "listen")
+    waitWorld("b1", "L_BunkerOne", 200)
+    touchdown("b1")
+    waitHud("b1", 90)
+    skies("b1")
+    timeModeChecks("b1-time")
+    shot("b1-time")
+    setMode("b1", "Daylight")
+    dayChecks("b1-day")
+    shot("b1-daylight")
+    -- On Bunker only the icon and the countdown following the sky's Time of Day are checked: set the time to night.
+    step("b1: to night", function()
+        local s, d = sky(), skyDay()
+        if not check(s ~= nil and d ~= nil, "SKY b1 live sky with Dawn/Dusk Time") then return end
+        local night = (d.dusk + 100) % 2400
+        s["Time of Day"] = night
+        say("FORCE b1 Time of Day -> %.2f (dusk %.2f)", night, d.dusk)
+        return function() local d2 = skyDay() local st = state() return d2 ~= nil and not d2.day and st.drawn end, 10, "b1 night"
+    end)
+    step("b1: night check", function()
+        local st, d, ist = state(), skyDay(), iconState()
+        say("STATE b1-night %s | sky day=%s minutes=%s | icon %s", stateText(st), tostring(d and d.day), tostring(d and hm(d.minutes)), iconText(ist))
+        local got = minutesOfText(st.text)
+        check(d ~= nil and got ~= nil and (got == d.minutes or got == d.minutes + 1 or got == d.minutes - 1), "COUNTDOWN b1-night text %s is the game time to dawn (sky says %s)", tostring(st.text), d and hm(d.minutes) or "?")
+        check(ist.drawn and ist.tex ~= S.sunTex, "MOON b1-night the icon is not the sun (%s vs %s)", tostring(ist.tex), tostring(S.sunTex))
+    end)
+    shot("b1-daylight-night")
+end
+
 local build = ({ cost = buildCost, ["pair-client"] = buildPairClient, match = buildMatch, step5 = buildStep5, rebuild = buildRebuild, ["no-core"] = buildNoClock,
-                 ["old-core"] = buildNoClock, measure = buildMeasure, speed = buildSpeed })[SCENARIO]
+                 ["old-core"] = buildNoClock, measure = buildMeasure, speed = buildSpeed,
+                 daylight = buildDaylight, ["daylight-bunker"] = buildDaylightBunker })[SCENARIO]
 if not build then
     say("END result=FAIL checks=0 failures=1 reason=unknown-scenario %s", SCENARIO)
     return
 end
 build()
+-- The daylight scenarios change the clock's mode through core.settings, so the driver connects as a dependent of its own
+-- (the other scenarios never connect: no-core and old-core run without it).
+if SCENARIO == "daylight" or SCENARIO == "daylight-bunker" then
+    local modsRoot = scriptDir:match("^(.*)[/\\][^/\\]+[/\\][Ss]cripts$") or "."
+    package.path = package.path .. ";" .. modsRoot .. "/" .. CORE .. "/Scripts/?.lua"
+    local okC, client = pcall(require, CORE:lower() .. ".client")
+    if not okC then
+        say("END result=FAIL checks=0 failures=1 reason=no-core %s is not installed", CORE)
+        return
+    end
+    client.connect{ mod = ME, need = ">=0.9.0", onReady = function(core) S.core = core; say("CORE ready") end, onFail = function() say("CORE failed") end }
+end
 -- A game-thread loop (never LoopAsync + ExecuteInGameThread: the pinned UE4SS can lose those callbacks).
 local runner
 local okL, res = pcall(LoopInGameThreadWithDelay, 250, function()

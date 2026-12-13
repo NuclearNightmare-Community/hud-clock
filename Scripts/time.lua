@@ -5,6 +5,7 @@
 --   time.boundary(h, m, n) -> integer                       changes exactly when format's text changes
 --   time.slot(h, m, n)     -> slot, perDay                  the boundary's position in the day, 0..perDay-1
 --   time.shouldShow(last, slot, perDay) -> boolean          show this slot? (holds back a 1-2 slot step back)
+--   time.readDaylight()    -> tod, dawn, dusk | nil, reason game thread; the sky's Time of Day, Dawn Time, Dusk Time (daylight mode)
 --   time.forget()                                           drop the remembered sky path (after a map change)
 --   time.takeNote()        -> message, level | nil          the once-per-sky conversion check's result, to log
 --   time.useHandles(ref, deref, free)                       keep the sky as a core weak handle instead of a path
@@ -216,6 +217,29 @@ function M.read()
         return nil, "read failed: " .. tostring(h):match("^[^\n]*")
     end
     return h, m
+end
+
+-- readDaylight() -> tod, dawn, dusk | nil, reason (daylight story 1). Read the same guarded way as read(): the sky is
+-- re-found each call, each property must be a number (the range and the dawn/dusk relation are daylight.check's), and
+-- nothing raises. reason is "no sky" when none is live.
+local DAWN, DUSK = "Dawn Time", "Dusk Time"
+local function readDaylightRaw()
+    local sky = findSky()
+    if not sky then return nil, "no sky" end
+    local tod, dawn, dusk = sky[TOD], sky[DAWN], sky[DUSK]
+    if type(tod) ~= "number" then return nil, "'" .. TOD .. "' is not a number (" .. type(tod) .. ")" end
+    if type(dawn) ~= "number" then return nil, "'" .. DAWN .. "' is not a number (" .. type(dawn) .. ")" end
+    if type(dusk) ~= "number" then return nil, "'" .. DUSK .. "' is not a number (" .. type(dusk) .. ")" end
+    return tod, dawn, dusk
+end
+
+function M.readDaylight()
+    local ok, a, b, c = pcall(readDaylightRaw)
+    if not ok then
+        skyPath = nil
+        return nil, "read failed: " .. tostring(a):match("^[^\n]*")
+    end
+    return a, b, c
 end
 
 function M.forget() dropHandle(); skyPath, verifiedPath = nil, nil end -- a new world: find its sky and check it again

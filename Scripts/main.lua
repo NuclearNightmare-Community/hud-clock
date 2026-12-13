@@ -7,6 +7,7 @@
 local CORE, ME = "Nucleus", "HudClock"
 local NEED -- core's minimum version, read from the generated Scripts/need.lua (from mod.json dependsOn) once package.path is set below
 local ELEMENT = "clock.time"
+local ICON_ID = "clock.icon"
 local PLACE = { host = "hud", corner = "top-right" }
 local TICK_MS = 250 -- under half the shortest game minute (0.55 s at Fast): every minute is read at every speed
 local COST_EVERY = 240 -- ticks per DEBUG cost line: one a minute
@@ -21,6 +22,7 @@ local ok, client = pcall(require, CORE:lower() .. ".client")
 if not ok then print(("[%s] %s is not installed. %s will not run.\n"):format(ME, CORE, ME)) return end
 
 local time = require("time")
+local daylight = require("daylight")
 NEED = require("need").need
 
 -- ---------------------------------------------------------------- settings
@@ -45,6 +47,16 @@ local function devFlags()
 end
 local settings = devFlags()
 
+-- mode (daylight story 1): "Time" (the game time, as before) or "Daylight" (the game time left until dusk or dawn, with a
+-- sun or moon). An enum setting in mod.json, read through core.settings like updateEvery, changeable anytime.
+local MODE_DEFAULT = "Time"
+local function validMode(v) return v == "Time" or v == "Daylight" end
+-- The icons (Icons/*.png in this mod's folder, shown by core's ui.image { file = ... }; core 0.33.0, feature
+-- ui.image.file). Without that core feature the clock simply has no icon.
+local ICON_BOUNDS = { minPx = 16, maxPx = 256 }
+local ICON_FILE = { clock = "Icons/clock.png", sun = "Icons/sun.png", moon = "Icons/moon.png" }
+local ICON_SIZE = 22
+
 -- ---------------------------------------------------------------- the clock (clock story 3)
 local function start(core)
     local log = core.log
@@ -61,12 +73,41 @@ local function start(core)
         if okS and validEvery(v) then n = v
         else log.warn("updateEvery could not be read from %s's settings (%s); using %d", CORE, okS and ("got " .. tostring(v)) or tostring(v), UPDATE_DEFAULT) end
     end
+    local mode = MODE_DEFAULT
+    do
+        local okM, v = pcall(function() return cs.get("mode") end)
+        if okM and validMode(v) then mode = v
+        else log.warn("mode could not be read from %s's settings (%s); using %s", CORE, okM and ("got " .. tostring(v)) or tostring(v), MODE_DEFAULT) end
+    end
     if core.ref and core.deref and core.free then time.useHandles(core.ref, core.deref, core.free) end
 
     local okC, el = pcall(ui.create, { id = ELEMENT, text = "", place = PLACE })
     if not okC then log.error("could not create the clock element: %s. %s will not run.", tostring(el), ME) return end
     ui.setVisible(el, false) -- hidden until there's a time to show
 
+    -- The icon, left of the time. Optional: any problem leaves the clock without one (one WARN), never without its text.
+    local img = type(core.ui.image) == "table" and core.ui.image or nil
+    local icon, iconKey
+    if img and type(core.has) == "function" and core.has("ui.image.file") then
+        local okI, h = pcall(img.create, { id = ICON_ID, place = { host = "hud", near = el, side = "left", gap = "tight" },
+            image = { file = ICON_FILE.clock, minPx = ICON_BOUNDS.minPx, maxPx = ICON_BOUNDS.maxPx }, size = ICON_SIZE })
+        if okI then icon, iconKey = h, "clock"; pcall(img.setVisible, icon, false)
+        else log.warn("could not create the icon (%s); the clock shows no icon", tostring(h)) end
+    else
+        log.info("no icons: %s's ui.image.file is not available (needs Nucleus 0.33.0)", CORE)
+    end
+    local function setIcon(key)
+        if not icon or key == iconKey then return end
+        local okS, err = pcall(img.set, icon, { image = { file = ICON_FILE[key], minPx = ICON_BOUNDS.minPx, maxPx = ICON_BOUNDS.maxPx } })
+        if okS then iconKey = key
+        else log.warn("could not set the %s icon (%s)", key, tostring(err)); iconKey = nil end
+    end
+    local function setShown(v)
+        ui.setVisible(el, v)
+        if icon then pcall(img.setVisible, icon, v) end
+    end
+
+    local lastKey      -- daylight mode: "day|night" and the text last shown; nil when something else was shown
     local last         -- the slot (time.slot) last shown; nil after a hide, so the next value shows at once
     local visible = false
     local warned, nWarned = {}, 0 -- reasons already logged: each read error once, at most 8 different ones
@@ -74,8 +115,8 @@ local function start(core)
     local micros = type(core.clock) == "table" and core.clock.micros or nil
 
     local function hide(reason)
-        ui.setVisible(el, false)
-        last = nil -- so the next match shows its time immediately
+        setShown(false)
+        last, lastKey = nil, nil -- so the next match shows its time immediately
         if visible then log.info("HIDDEN %s", reason) end
         visible = false
         if reason ~= "no sky" and not warned[reason] and nWarned < 8 then
@@ -88,8 +129,52 @@ local function start(core)
     -- clock reads a tick) only with debug, so profile measures the tick about as a normal install runs it.
     local total = micros and (settings.debug or settings.profile)
     local timing = micros and settings.debug
+    -- Daylight mode's tick (daylight story 1): true when it handled the tick (drew, or hid for "no sky"), false to fall
+    -- back to Time mode for this tick (a sky without usable Dawn Time / Dusk Time: one WARN per reason).
+    local function daylightTick()
+        local tod, dawn, dusk = time.readDaylight()
+        if not tod then
+            if dawn == "no sky" then hide(dawn) return true end
+            if not warned[dawn] and nWarned < 8 then
+                warned[dawn], nWarned = true, nWarned + 1
+                log.warn("daylight unreadable (%s); showing the time instead", tostring(dawn))
+            end
+            return false
+        end
+        local okC, why = daylight.check(dawn, dusk)
+        if not okC then
+            if not warned[why] and nWarned < 8 then
+                warned[why], nWarned = true, nWarned + 1
+                log.warn("daylight unusable (%s); showing the time instead", why)
+            end
+            return false
+        end
+        local day = daylight.isDay(tod, dawn, dusk)
+        local text = daylight.format(daylight.minutesUntilChange(tod, dawn, dusk))
+        local key = (day and "day " or "night ") .. text
+        if key ~= lastKey then
+            local flipped = lastKey == nil or lastKey:sub(1, 3) ~= key:sub(1, 3)
+            local t1 = timing and micros()
+            setIcon(day and "sun" or "moon")
+            ui.set(el, text)
+            if timing then cost.set = cost.set + (micros() - t1) end
+            cost.sets = cost.sets + 1
+            lastKey, last = key, nil
+            if flipped then log.info("ICON %s (%s, %s to %s)", day and "sun" or "moon", text, day and "until dusk" or "until dawn", day and "dusk" or "dawn") end
+            log.debug("SHOW %s %s", day and "sun" or "moon", text)
+            if not visible then log.info("VISIBLE %s %s (daylight)", day and "sun" or "moon", text) end
+        end
+        if not visible then setShown(true) end
+        visible = true
+        return true
+    end
+
     local function tick()
         local t0 = timing and micros()
+        if mode == "Daylight" and daylightTick() then
+            if timing then cost.read = cost.read + (micros() - t0) end
+            return
+        end
         local h, m = time.read()
         if timing then cost.read = cost.read + (micros() - t0) end
         local note, level = time.takeNote()
@@ -98,9 +183,11 @@ local function start(core)
         local b, perDay = time.slot(h, m, n)
         -- A new slot shows, except one or two behind the shown one: on a client the sky's once-a-second replication
         -- snap can step the time back briefly (time.shouldShow).
+        if lastKey then last, lastKey = nil, nil end -- daylight text was shown: the time shows at once
         if time.shouldShow(last, b, perDay) then
             local text = time.format(h, m, n)
             local t1 = timing and micros()
+            setIcon("clock")
             ui.set(el, text)
             if timing then cost.set = cost.set + (micros() - t1) end
             cost.sets = cost.sets + 1
@@ -112,7 +199,7 @@ local function start(core)
         end
         -- Shown once per appearance: core makes a repeated setVisible a no-op, but even a no-op call costs a few
         -- tens of microseconds a tick (its game-thread check and lookup), so it isn't repeated.
-        if not visible then ui.setVisible(el, true) end
+        if not visible then setShown(true) end
         visible = true
     end
 
@@ -121,8 +208,8 @@ local function start(core)
         local okT, err = pcall(tick)
         if not okT then
             if not warned.tick then warned.tick = true; log.warn("tick failed: %s", tostring(err)) end
-            pcall(ui.setVisible, el, false)
-            last, visible = nil, false
+            pcall(setShown, false)
+            last, lastKey, visible = nil, nil, false
         end
         if t0 then
             local dt = micros() - t0
@@ -143,14 +230,21 @@ local function start(core)
     -- time before showing it, so the old time never flashes on the new HUD.
     pcall(RegisterLoadMapPostHook, function()
         pcall(time.forget)
-        pcall(ui.setVisible, el, false)
-        last, visible = nil, false
+        pcall(setShown, false)
+        last, lastKey, visible = nil, nil, false
     end)
 
     -- A changed updateEvery (the Mod Manager, or anyone through core.settings) applies at the next tick: last is
     -- forgotten, so the next tick sets the text with the new rounding.
     local okW, errW = pcall(function()
         return cs.watch(function(key, value)
+            if key == "mode" then
+                if not validMode(value) then log.warn("mode changed to %s, which isn't Time or Daylight; keeping %s", tostring(value), mode) return end
+                if value == mode then return end
+                mode, last, lastKey = value, nil, nil
+                log.info("SETTING mode=%s", mode)
+                return
+            end
             if key ~= "updateEvery" then return end
             if not validEvery(value) then log.warn("updateEvery changed to %s, which isn't an integer from 1 to 60; keeping %d", tostring(value), n) return end
             if value == n then return end
@@ -164,6 +258,7 @@ local function start(core)
     -- in the pinned UE4SS those can lose their callback (core's ui/hud.lua).
     local okL, res = pcall(LoopInGameThreadWithDelay, TICK_MS, timedTick)
     if not okL then log.error("could not start the clock's loop: %s. %s will not run.", tostring(res), ME) return end
+    log.info("MODE %s", mode)
     log.info("READY updateEvery=%d element=%s", n, ELEMENT)
 end
 

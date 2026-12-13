@@ -4,6 +4,11 @@ All notable changes to HUD Clock are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- Daylight mode. A new setting, **Mode** (`Time` or `Daylight`, changeable any time in the Mod Manager, no restart), beside Update Every. `Time` is the clock as before with a clock icon in front. `Daylight` shows a sun by day or a moon by night and, instead of the time, how much game time is left until dusk (by day) or dawn (by night), as H:MM, for example `1:40`. It counts game time, not real time, and reads Dawn Time and Dusk Time from the sky itself. If the sky has no usable dawn and dusk the clock shows the time and logs one warning. Works on every map with a sky, including Bunker. For players: pick Daylight in HUD Clock's settings to see how long until it gets dark (or light). The icons need Nucleus 0.33.0 or newer; with an older Nucleus the clock shows no icon.
+- The icons (`Icons/clock.png`, `sun.png`, `moon.png`) are drawn for this repo (`art/draw-icons.ps1`) and dedicated to the public domain (CC0), see README "Icons".
+
 ## [0.5.0] - 2026-12-11
 
 ### Changed

@@ -121,6 +121,7 @@ local function newCore(o)
         W.watchers = {}
         core.settings = {
             get = function(k)
+                if k == "mode" then W.modeGets = (W.modeGets or 0) + 1; return o.mode == nil and "Time" or o.mode end
                 W.gets = (W.gets or 0) + 1
                 if o.getErr then error(o.getErr, 0) end
                 assert(k == "updateEvery", "unexpected key " .. tostring(k))
@@ -515,6 +516,124 @@ do -- The clock never keeps a UObject: after ticks, its upvalues hold no sky.
     end
     scan(fn, 0)
     ok(not held, "no upvalue holds the sky object")
+end
+
+-- ---------------------------------------------------------------- daylight mode (daylight story 1)
+local SKYP = "/Game/Maps/SmallLoweIsland/SmallMap.SmallMap:PersistentLevel.Ultra_Dynamic_Sky_C_0"
+local function daySky(t, dawn, dusk)
+    local s = newSky(SKYP, t)
+    s["Dawn Time"], s["Dusk Time"] = dawn, dusk
+    return s
+end
+local function withImage(core)
+    local I = { calls = {}, els = {} }
+    core.has = function(n) return n == "ui.image.file" end
+    core.ui.image = {
+        create = function(spec)
+            I.calls[#I.calls + 1] = { "create", spec }
+            local h = {}
+            I.els[h] = { file = spec.image.file, visible = true, place = spec.place }
+            I.h = h
+            return h
+        end,
+        set = function(h, t) I.calls[#I.calls + 1] = { "set", t }; I.els[h].file = t.image.file end,
+        setVisible = function(h, v) I.calls[#I.calls + 1] = { "setVisible", v }; I.els[h].visible = v end,
+    }
+    return I
+end
+
+do -- Daylight by day: sun and the time to dusk; the flip to a moon and the wrap to dawn; the icon is left of the text.
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    local I = withImage(core)
+    local U = core.ui
+    connect(core)
+    eq(#lines("^%[HudClock%] MODE Daylight$"), 1, "daylight: MODE line")
+    local c = I.calls[1][2]
+    ok(c.id == "clock.icon" and c.place.host == "hud" and c.place.side == "left" and c.place.near ~= nil and c.image.file == "Icons/clock.png",
+        "icon: created beside the text, left of it")
+    ok(I.calls[2][1] == "setVisible" and I.calls[2][2] == false, "icon: created hidden")
+    W.sky = daySky(1500, 600, 1800)
+    tick()
+    local textH = next(U.els)
+    eq(U.els[textH].text, "3:00", "daylight by day: 3:00 until dusk")
+    eq(I.els[I.h].file, "Icons/sun.png", "daylight by day: the sun")
+    ok(I.els[I.h].visible and U.els[textH].visible, "daylight: text and icon shown")
+    eq(#lines("VISIBLE sun 3:00 %(daylight%)"), 1, "daylight: VISIBLE line")
+    W.sky["Time of Day"] = 1799.9
+    tick()
+    eq(U.els[textH].text, "0:01", "just before dusk: 0:01")
+    eq(I.els[I.h].file, "Icons/sun.png", "just before dusk: still the sun")
+    W.sky["Time of Day"] = 1800
+    tick()
+    eq(I.els[I.h].file, "Icons/moon.png", "at dusk: the moon")
+    eq(U.els[textH].text, "12:00", "at dusk: the countdown wraps to the time until dawn")
+    eq(#lines("ICON moon"), 1, "the flip is logged once")
+    local n = #I.calls
+    tick(3)
+    eq(#I.calls, n, "no icon call while nothing changes")
+    W.sky["Time of Day"] = 0
+    tick()
+    eq(U.els[textH].text, "6:00", "midnight: 6:00 until dawn")
+    W.sky["Time of Day"] = 600
+    tick()
+    eq(I.els[I.h].file, "Icons/sun.png", "at dawn: the sun again")
+    eq(U.els[textH].text, "12:00", "at dawn: 12:00 until dusk")
+end
+
+do -- Time mode: the clock icon and the time as before; switching modes with the setting, no restart.
+    boot()
+    local core = newCore()
+    local I = withImage(core)
+    local U = core.ui
+    connect(core)
+    eq(#lines("^%[HudClock%] MODE Time$"), 1, "time: MODE line")
+    W.sky = daySky(tod(10, 7), 600, 1800)
+    tick()
+    local textH = next(U.els)
+    eq(U.els[textH].text, "10:07", "time mode: HH:MM")
+    eq(I.els[I.h].file, "Icons/clock.png", "time mode: the clock icon")
+    W.watchers[1]("mode", "Daylight")
+    tick()
+    eq(U.els[textH].text, "7:53", "switched to Daylight with no restart: 10:07 to 18:00 is 7:53")
+    eq(I.els[I.h].file, "Icons/sun.png", "switched: the sun")
+    W.watchers[1]("mode", "Bogus")
+    eq(#lines("mode changed to Bogus"), 1, "a bad mode value is refused with one WARN")
+    W.watchers[1]("mode", "Time")
+    tick()
+    eq(U.els[textH].text, "10:07", "switched back to Time")
+    eq(I.els[I.h].file, "Icons/clock.png", "switched back: the clock icon")
+end
+
+do -- Sky without usable Dawn/Dusk: Time mode, one WARN. A missing sky behaves as today.
+    for _, bad in ipairs{ { nil, 1800 }, { 600, nil }, { 0 / 0, 1800 }, { 900, 900 }, { 600, math.huge }, { 2500, 1800 } } do
+        boot()
+        local core = newCore{ mode = "Daylight" }
+        local I = withImage(core)
+        connect(core)
+        W.sky = daySky(tod(10, 7), bad[1], bad[2])
+        tick(3)
+        local textH = next(core.ui.els)
+        eq(core.ui.els[textH].text, "10:07", "bad sky " .. tostring(bad[1]) .. "/" .. tostring(bad[2]) .. ": falls back to the time")
+        eq(I.els[I.h].file, "Icons/clock.png", "bad sky: the clock icon")
+        eq(#lines("WARN daylight un"), 1, "bad sky: exactly one WARN over three ticks")
+    end
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    withImage(core)
+    connect(core)
+    tick(2)
+    eq(#lines("WARN"), 0, "no sky in daylight mode: hidden, no WARN")
+end
+
+do -- An old core without ui.image.file: no icon, the text works in both modes.
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    connect(core)
+    W.sky = daySky(1500, 600, 1800)
+    tick()
+    eq(core.ui.els[next(core.ui.els)].text, "3:00", "no icon support: the countdown still shows")
+    eq(#lines("no icons"), 1, "no icon support: one info line")
 end
 
 loadfile = realLoadfile

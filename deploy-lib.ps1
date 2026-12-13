@@ -11,7 +11,9 @@
 
 # The Scripts/ files a deploy installs and a release ships under ue4ss/Mods/<name>/Scripts/ (deploy.ps1 and
 # build.ps1 both use this list). No settings file ships: Nucleus keeps the values in Mods/<name>/settings.json.
-$ModScripts = 'main.lua', 'time.lua', 'need.lua'
+$ModScripts = 'main.lua', 'time.lua', 'daylight.lua', 'need.lua'
+# The icon PNGs (Icons/ in the repo, ue4ss/Mods/<name>/Icons/ in the game): core shows them from the mod's own folder.
+$ModIcons = 'clock.png', 'sun.png', 'moon.png'
 
 # ConvertTo-Semver '0.2.0' -> @{ Major = 0; Minor = 2; Patch = 0 }, or $null when the text isn't plain semver
 # (ASCII digits only, 1-9 per part, nothing after the patch, not even a newline).

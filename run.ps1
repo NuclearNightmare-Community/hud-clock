@@ -33,14 +33,15 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'speed')]
+    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'speed', 'daylight', 'daylight-bunker')]
     [string] $Scenario = 'match',
     [int] $TimeoutSec = 0, # 0: per scenario (match 720, measure 1200, others 480); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
     [switch] $AllowOtherDrivers # run even when another runner's test mod is enabled in the copy (tools/run-guard)
 )
 $ErrorActionPreference = 'Stop'
-$hostTimeout = switch ($Scenario) { 'match' { 720 } 'measure' { 1200 } default { 480 } }
+$hostTimeout = switch ($Scenario) { 'match' { 720 } 'measure' { 1200 } 'daylight' { 720 } default { 480 } }
+if ($Scenario -eq 'daylight-bunker' -and $Target -ne 'vm') { Write-Host 'refused: daylight-bunker installs Bunker_P.pak and runs only in the VM (-Target vm).'; exit 1 }
 if ($TimeoutSec -le 0 -and $Target -eq 'host') { $TimeoutSec = $hostTimeout }
 $CoreName = 'Nucleus'
 $here     = $PSScriptRoot
@@ -165,7 +166,9 @@ if ($Target -eq 'vm') {
     Remove-Item $kept -ErrorAction SilentlyContinue
     # A refusal of the guard (the VM copy's mods.txt, in the stage) ends the run before anything is installed there.
     try {
-        $run = Invoke-NNBSpRun -Instance $inst -TestMod $driver -Mods $CoreName, $driver, $name -Paks "$CoreName.pak" `
+        $baseArgs = if ($Scenario -eq 'daylight-bunker') { @{ BasePaks = @('Bunker_P.pak') } } else { @{} }
+        $shotArgs = if ($Scenario -like 'daylight*') { @{ ShotDir = $outDir; ShotPrefix = "$Scenario-" } } else { @{} }
+        $run = Invoke-NNBSpRun -Instance $inst -TestMod $driver -Mods $CoreName, $driver, $name -Paks "$CoreName.pak" @baseArgs @shotArgs `
             -EndPattern "\[$driver\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -Prepare {
                 param($stage)
                 $refusal = Get-RunGuardRefusal -Workspace $root -Instance $stage -Owner 'hud-clock' -Bypass:$AllowOtherDrivers -Vm

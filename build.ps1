@@ -22,6 +22,9 @@ if ($name -isnot [string] -or $name -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_-]*\z') {
 foreach ($f in $ModScripts) {
     if (-not (Test-Path -LiteralPath (Join-Path $here "Scripts\$f") -PathType Leaf)) { throw "missing Scripts/$f" }
 }
+foreach ($f in $ModIcons) {
+    if (-not (Test-Path -LiteralPath (Join-Path $here "Icons\$f") -PathType Leaf)) { throw "missing Icons/$f" }
+}
 
 $pkgRoot = Join-Path $here 'build\package'
 Remove-Item -LiteralPath $pkgRoot -Recurse -Force -ErrorAction SilentlyContinue
@@ -31,6 +34,9 @@ $scripts = Join-Path $modDir 'Scripts'
 New-Item -ItemType Directory -Force $scripts | Out-Null
 Copy-Item -LiteralPath (Join-Path $here 'mod.json') -Destination $modDir
 foreach ($f in $ModScripts) { Copy-Item -LiteralPath (Join-Path $here "Scripts\$f") -Destination $scripts }
+$icons = Join-Path $modDir 'Icons'
+New-Item -ItemType Directory -Force $icons | Out-Null
+foreach ($f in $ModIcons) { Copy-Item -LiteralPath (Join-Path $here "Icons\$f") -Destination $icons }
 $stray = @(Get-ChildItem -LiteralPath $modDir -Recurse -File | Where-Object { $_.Name -in 'settings.json', 'settings.lua', 'dev.lua' })
 if ($stray) { throw "refusing: the package would ship $($stray.Name -join ', ')" }
 

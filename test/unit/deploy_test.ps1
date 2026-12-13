@@ -254,7 +254,7 @@ try {
     Ok ($d.Code -eq 0) 'deploy: core 0.9.1 -> installed' $d.Out
     Eq (Txt) ("Nucleus : 1`r`nHudClock : 1`r`n" + $stockTxt) 'deploy: HudClock below Nucleus, above Keybinds'
     $files = @(Get-ChildItem (Join-Path $mods 'HudClock') -Recurse -File | ForEach-Object { $_.FullName.Substring((Join-Path $mods 'HudClock').Length + 1) } | Sort-Object)
-    Eq ($files -join ',') 'mod.json,Scripts\main.lua,Scripts\need.lua,Scripts\time.lua' 'deploy: exactly the clock files (no settings file, no dev.lua)'
+    Eq ($files -join ',') 'Icons\clock.png,Icons\moon.png,Icons\sun.png,mod.json,Scripts\daylight.lua,Scripts\main.lua,Scripts\need.lua,Scripts\time.lua' 'deploy: exactly the clock files (no settings file, no dev.lua)'
     Ok (-not (Test-Path (Join-Path $mods 'HudClockDriver'))) 'deploy: no driver without -Test'
 
     # -UpdateEvery 5 writes Nucleus's values file; a redeploy without it keeps the file byte for byte.

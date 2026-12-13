@@ -25,6 +25,11 @@ Launch only with the workspace's `tools/launch.ps1 -Instance <copy>`.
 | Setting | Type | Default | Range | Changeable | Label |
 |---|---|---|---|---|---|
 | `updateEvery` | int | 1 | 1–60 | anytime | Update Every N Game Minutes |
+| `mode` | enum | `Time` | `Time`, `Daylight` | anytime | Mode |
+
+**Mode.** `Time` shows the game time with a clock icon in front. `Daylight` shows a sun (Dawn Time up to, not including, Dusk Time) or a moon, and the game time left until the next dusk (by day) or dawn (by night) as H:MM, counted around midnight and rounded up to a whole minute, so it reads 0:01 until the icon flips. Dawn Time and Dusk Time are read from the sky (`Ultra_Dynamic_Sky_C`) on every update, on the same 0..2400 scale as Time of Day, never hard-coded; a missing, non-finite, out-of-range or equal pair falls back to Time mode with one WARN. A map whose sky can't be found behaves as before in both modes (no clock). `updateEvery` applies to Time mode only. The logic is in `Scripts/daylight.lua` (pure functions, `test/unit/daylight_test.lua`).
+
+**Icons.** `Icons/clock.png`, `sun.png` and `moon.png`: white on transparent, 64x64, tinted and sized by Nucleus's `ui.image` (`{ file = ... }`, Nucleus 0.33.0; with an older Nucleus there is no icon). Drawn for this repo by `art/draw-icons.ps1` and dedicated to the public domain (CC0 1.0), so they can be swapped for any CC0 set (for example Kenney's Game Icons) by replacing the three files under the same names.
 
 The clock shows the minute rounded down to a multiple of N (10:07 shows 10:05 with N = 5; N = 60 shows whole hours) and changes the text only when that value changes. The setting is declared in `mod.json` and kept by Nucleus's settings service (Nucleus 0.9.0) in `Mods/HudClock/settings.json` (the Mod Manager edits it later; `deploy.ps1 -UpdateEvery N` writes it for tests). The clock reads it with `core.settings.get("updateEvery")` when it starts and watches it: a change shows at the next tick, with one `SETTING updateEvery=<n>` line. If it can't be read, one `WARN` and N = 1. A release ships no settings file; Nucleus uses the default until a value is changed. Test-only flags (`debug`, `profile`) are in `Scripts/dev.lua`, which only `deploy.ps1 -Test` writes (git-ignored, never shipped); the clock reads it as text and never runs it.
 
@@ -132,7 +137,7 @@ Afterwards `./check.ps1 -Instance $copy -Scenario hand` checks the log: connecte
 | Path | What |
 |---|---|
 | `mod.json` | The manifest (id, version, scope, game build, UE4SS, `dependsOn`, `settings`) |
-| `Scripts/main.lua`, `Scripts/time.lua`, `Scripts/need.lua` | The mod (what ships; `need.lua` is generated from mod.json `dependsOn`, never edited by hand) |
+| `Scripts/main.lua`, `Scripts/time.lua`, `Scripts/daylight.lua`, `Scripts/need.lua`, `Icons/*.png` | The mod (what ships; `need.lua` is generated from mod.json `dependsOn`, never edited by hand) |
 | `deploy.ps1`, `deploy-lib.ps1` | Install/remove; the lib holds the version-need check, `mods.txt` editing, `settings.json` (`-UpdateEvery`) and `dev.lua` (`-Test`) |
 | `check.ps1`, `run.ps1`, `test.ps1` | Judge a log, run a scenario, run the unit tests |
 | `test/HudClockDriver/` | The test driver (never shipped) |

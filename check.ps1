@@ -28,7 +28,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'hand', 'unit', 'speed', 'pair-client')]
+    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'hand', 'unit', 'speed', 'pair-client', 'daylight', 'daylight-bunker')]
     [string] $Scenario = 'match',
     [ValidateSet('host', 'vm')] [string] $Target = 'host'
 )
@@ -144,6 +144,25 @@ $expect = @{
     'pair-client' = $driven + @(
         "\[$D\] OK MATCHES pair ", "\[$D\] OK MATCHES pair-end ", "\[$D\] OK ONE pair exactly one"
         "#1|\[$D\] PAIRSUM "
+    )
+    # Daylight story 1: Time mode (clock icon), then Daylight through core.settings (sun, countdown to dusk), the flip to
+    # the moon with the countdown wrapping to dawn, then Time again. Screenshots are judged by hand (contact sheet).
+    'daylight' = $driven + @(
+        "\[$C\] MODE Time\s*$", "\[$C\] SETTING mode=Daylight\s*$", "\[$C\] SETTING mode=Time\s*$"
+        "\[$C\] VISIBLE sun \d+:\d\d \(daylight\)", "\[$C\] ICON moon "
+        "\[$D\] OK ICONDRAWN d1-time ", "\[$D\] OK ONE d1-time ", "\[$D\] OK MATCHES d1-time ", "\[$D\] OK CORNER d1-time "
+        "\[$D\] OK SETFOR d1 mode=Daylight ", "\[$D\] OK COUNTDOWN d1-day ", "\[$D\] OK SUN d1-day "
+        "\[$D\] OK NEARZERO d1 ", "\[$D\] OK NIGHT d1 ", "\[$D\] OK MOON d1 ", "\[$D\] OK WRAP d1 ", "\[$D\] OK WRAPJUMP d1 "
+        "\[$D\] OK SETFOR d1 mode=Time ", "\[$D\] OK ICONDRAWN d1-back ", "\[$D\] OK MATCHES d1-back "
+        "\[$D\] SHOT d1-time", "\[$D\] SHOT d1-daylight-day", "\[$D\] SHOT d1-daylight-night-flip", "\[$D\] SHOT d1-daylight-night-later"
+        "!\[$C\] WARN (?!hud slow tick )"
+    )
+    # Bunker (a map mod, its own sky): both modes draw and the icon and countdown follow the sky's Time of Day.
+    'daylight-bunker' = $driven + @(
+        "\[$C\] MODE Time\s*$", "\[$C\] SETTING mode=Daylight\s*$"
+        "\[$D\] OK ICONDRAWN b1-time ", "\[$D\] OK ONE b1-time ", "\[$D\] OK MATCHES b1-time "
+        "\[$D\] OK SETFOR b1 mode=Daylight ", "\[$D\] OK COUNTDOWN b1-day ", "\[$D\] OK SUN b1-day ", "\[$D\] OK COUNTDOWN b1-night ", "\[$D\] OK MOON b1-night "
+        "\[$D\] SHOT b1-time", "\[$D\] SHOT b1-daylight", "\[$D\] SHOT b1-daylight-night"
     )
     'hand' = $running
     # Diagnostic: what each engine call of a clock read costs (COST lines); only that the probe ran.

@@ -6,7 +6,7 @@
   mod.json version satisfies the clock's dependsOn (a minimum, not below the installed core's compat.floor;
   deploy-lib.ps1). -Force installs anyway, for the failure scenarios
   (the clock's own runtime check then has to catch it).
-  Installs ue4ss/Mods/HudClock/{mod.json, Scripts/main.lua, Scripts/time.lua, Scripts/need.lua}. The clock's setting lives in
+  Installs ue4ss/Mods/HudClock/{mod.json, Scripts/main.lua, Scripts/time.lua, Scripts/daylight.lua, Scripts/need.lua, Icons/*.png}. The clock's setting lives in
   Mods/HudClock/settings.json, the values file Nucleus's settings service keeps (Nucleus 0.9.0): -UpdateEvery writes it
   ({"updateEvery":N}); without it an existing settings.json survives the redeploy untouched (it is the player's).
   Writes "HudClock : 1" into mods.txt right below Nucleus's line and above "Keybinds : 1", moving it there if it was
@@ -30,12 +30,13 @@
 param(
     [Parameter(Mandatory)] [string] $Instance,
     [switch] $Test,
-    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'speed', 'pair-client')]
+    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'speed', 'pair-client', 'daylight', 'daylight-bunker')]
     [string] $Scenario = 'match',
     [ValidateRange(0, 60)] [int] $UpdateEvery = 0,  # 0: mod.json's default
     [switch] $Force,
     [switch] $Remove,
-    [switch] $Staged
+    [switch] $Staged,
+    [string] $BunkerPak = 'C:\bunker-release-20261211\Bunker\Bunker_P.pak' # daylight-bunker: Bunker 0.2.0's pak, staged as a base pak
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'deploy-lib.ps1')
@@ -114,6 +115,15 @@ $dest = Join-Path $modsDir "$name\Scripts"
 New-Item -ItemType Directory -Force $dest | Out-Null
 Copy-Item (Join-Path $here 'mod.json') (Join-Path $modsDir $name) -Force
 foreach ($f in $ModScripts) { Copy-Item (Join-Path $here "Scripts\$f") $dest -Force }
+$iconDest = Join-Path $modsDir "$name\Icons"
+New-Item -ItemType Directory -Force $iconDest | Out-Null
+foreach ($f in $ModIcons) { Copy-Item (Join-Path $here "Icons\$f") $iconDest -Force }
+# daylight-bunker (VM runs only, the stage is put back afterwards): Bunker's pak goes in the base Content\Paks.
+if ($Test -and $Scenario -eq 'daylight-bunker') {
+    if (-not $Staged) { Stop-Deploy 'daylight-bunker is a VM scenario (it installs Bunker_P.pak, which a dev copy should not keep): run.ps1 -Target vm' }
+    if (-not (Test-Path -LiteralPath $BunkerPak -PathType Leaf)) { Stop-Deploy "Bunker's pak not found at $BunkerPak (-BunkerPak)" }
+    Copy-Item -LiteralPath $BunkerPak (Join-Path $inst 'NuclearNightmare\Content\Paks\Bunker_P.pak') -Force
+}
 if ($dev) { [IO.File]::WriteAllText((Join-Path $dest 'dev.lua'), $dev, [Text.UTF8Encoding]::new($false)) }
 if ($settingsJson) { [IO.File]::WriteAllText($valuesFile, $settingsJson, [Text.UTF8Encoding]::new($false)) }
 elseif ($keptValues) { [IO.File]::WriteAllBytes($valuesFile, $keptValues) }
