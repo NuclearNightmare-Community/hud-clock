@@ -200,6 +200,32 @@ Expect (Pair-Log ($pairOk -replace 'step3plus=0', 'step3plus=1')) 'pair-client' 
 Expect (Pair-Log '') 'pair-client' 1 'pair-client: no PAIRSUM fails'
 Expect ((Pair-Log $pairOk) | Where-Object { $_ -notmatch 'MATCHES pair-end' }) 'pair-client' 1 'pair-client: no end check fails'
 
+# ---------------------------------------------------------------- daylight, daylight-bunker (daylight story 1)
+function Day-Log([string] $scenario) {
+    $l = (Start-Log) + (Running 1 $scenario) + @((L 'HudClock' 'MODE Time'))
+    if ($scenario -eq 'daylight') {
+        foreach ($c in 'ICONDRAWN d1-time', 'ONE d1-time', 'MATCHES d1-time', 'CORNER d1-time', 'SETFOR d1 mode=Daylight', 'COUNTDOWN d1-day', 'SUN d1-day',
+            'NEARZERO d1', 'NIGHT d1', 'MOON d1', 'WRAP d1', 'WRAPJUMP d1', 'SETFOR d1 mode=Time', 'ICONDRAWN d1-back', 'MATCHES d1-back') { $l += L 'HudClockDriver' "OK $c (...)" }
+        $l += L 'HudClock' 'SETTING mode=Daylight'; $l += L 'HudClock' 'ICON sun 3:00 until dusk'; $l += L 'HudClock' 'ICON moon 12:00 until dawn'; $l += L 'HudClock' 'SETTING mode=Time'
+        foreach ($s in 'd1-time', 'd1-daylight-day', 'd1-daylight-night-flip', 'd1-daylight-night-later') { $l += L 'HudClockDriver' "SHOT $s" }
+    } else {
+        foreach ($c in 'ICONDRAWN b1-time', 'ONE b1-time', 'MATCHES b1-time', 'SETFOR b1 mode=Daylight', 'COUNTDOWN b1-day', 'SUN b1-day', 'COUNTDOWN b1-night', 'MOON b1-night') { $l += L 'HudClockDriver' "OK $c (...)" }
+        $l += L 'HudClock' 'SETTING mode=Daylight'
+        foreach ($s in 'b1-time', 'b1-daylight', 'b1-daylight-night') { $l += L 'HudClockDriver' "SHOT $s" }
+    }
+    return $l + (End-Log)
+}
+foreach ($sc in 'daylight', 'daylight-bunker') {
+    Expect (Day-Log $sc) $sc 0 "${sc}: passes" 'All checks passed' 'vm'
+    Expect ((Day-Log $sc) + (L 'HudClock' 'WARN daylight unusable (...); showing the time instead')) $sc 1 "${sc}: a WARN fails" 'FAIL'
+    Expect ((Day-Log $sc) + (L 'HudClock' 'WARN hud slow tick 2866 us (poll 459 us)')) $sc 0 "${sc}: a slow-tick WARN is soft in the VM" 'All checks passed' 'vm'
+    Expect ((Day-Log $sc) | Where-Object { $_ -notmatch 'OK MOON' }) $sc 1 "${sc}: no MOON check fails" 'FAIL'
+    Expect ((Day-Log $sc) | Where-Object { $_ -notmatch 'SETTING mode=Daylight' }) $sc 1 "${sc}: the mode never switched fails" 'FAIL'
+    Expect ((Day-Log $sc) | Where-Object { $_ -notmatch 'SHOT ' }) $sc 1 "${sc}: no screenshots fails" 'FAIL'
+}
+Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'ICON moon' }) 'daylight' 1 'daylight: no flip logged fails' 'FAIL'
+Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'OK WRAPJUMP' }) 'daylight' 1 'daylight: no wrap check fails' 'FAIL'
+
 # ---------------------------------------------------------------- hand
 $hand = (Start-Log) + @((L 'HudClock' 'CONNECT ok Nucleus 0.2.0 (pong 0.2.0 boot=1)'), (L 'HudClock' 'READY updateEvery=1 element=clock.time'),
     (L 'HudClock' "ui attach 'clock.time' created /Engine/Transient.WBP_NucleusText_C_1 (HUD appeared)"), (L 'HudClock' 'VISIBLE 07:42 (updateEvery=1)'),

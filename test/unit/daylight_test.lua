@@ -53,6 +53,12 @@ eq(D.minutesUntilChange(300, 1800, 600), 180, "wrapped day, after midnight: 300 
 eq(D.minutesUntilChange(1500 + 2400, 600, 1800), 180, "Time of Day above 2400 wraps")
 eq(D.minutesUntilChange(1500.0000000001, 600, 1800), 180, "floating-point noise doesn't add a minute")
 
+-- dusk at 2400 (midnight): day from dawn to midnight
+eq(D.isDay(2000, 600, 2400), true, "dusk 2400: evening is day")
+eq(D.isDay(0, 600, 2400), false, "dusk 2400: midnight is night")
+eq(D.minutesUntilChange(2000, 600, 2400), 240, "dusk 2400: 400 units = 4:00 to midnight")
+eq(D.minutesUntilChange(300, 600, 2400), 180, "dusk 2400, night: 300 units to dawn")
+
 -- format
 eq(D.format(0), "0:00", "format 0")
 eq(D.format(5), "0:05", "format 5")
@@ -70,7 +76,9 @@ eq((D.check(600, nil)), nil, "check: dusk missing")
 eq((D.check(0 / 0, 1800)), nil, "check: NaN dawn")
 eq((D.check(600, math.huge)), nil, "check: infinite dusk")
 eq((D.check(-1, 1800)), nil, "check: negative dawn")
-eq((D.check(600, 2400)), nil, "check: dusk 2400")
+eq(D.check(600, 2400), true, "check: dusk 2400 is midnight and usable")
+eq((D.check(600, 2401)), nil, "check: dusk above 2400")
+eq((D.check(0, 2400)), nil, "check: 0 and 2400 are the same moment")
 eq((D.check("600", 1800)), nil, "check: a string")
 local _, why = D.check(900, 900)
 ok(why and why:find("both 900", 1, true), "check: equal values say so", why)

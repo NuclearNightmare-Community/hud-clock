@@ -163,6 +163,7 @@ $expect = @{
         "\[$D\] OK ICONDRAWN b1-time ", "\[$D\] OK ONE b1-time ", "\[$D\] OK MATCHES b1-time "
         "\[$D\] OK SETFOR b1 mode=Daylight ", "\[$D\] OK COUNTDOWN b1-day ", "\[$D\] OK SUN b1-day ", "\[$D\] OK COUNTDOWN b1-night ", "\[$D\] OK MOON b1-night "
         "\[$D\] SHOT b1-time", "\[$D\] SHOT b1-daylight", "\[$D\] SHOT b1-daylight-night"
+        "!\[$C\] WARN (?!hud slow tick )"
     )
     'hand' = $running
     # Diagnostic: what each engine call of a clock read costs (COST lines); only that the probe ran.

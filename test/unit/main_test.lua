@@ -653,6 +653,115 @@ do -- The icon's panel can't be made: the text alone in the corner as before, on
     eq(core.ui.els[next(core.ui.els)].text, "3:00", "panel fails: daylight still shows the countdown")
 end
 
+do -- Time of Day itself unusable (NaN): Time mode path takes over, one WARN, nothing raises.
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    withImage(core)
+    connect(core)
+    W.sky = daySky(0 / 0, 600, 1800)
+    tick(3)
+    eq(#lines("WARN daylight unreadable"), 1, "NaN Time of Day: one WARN over three ticks")
+    eq(#lines("daylight%.%w+: "), 0, "NaN Time of Day: daylight.lua never raises")
+end
+
+do -- The warning is logged once per kind however the bad values change.
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    withImage(core)
+    connect(core)
+    W.sky = daySky(tod(10, 7), 900, 900)
+    tick()
+    W.sky["Dawn Time"], W.sky["Dusk Time"] = 1000, 1000
+    tick()
+    W.sky["Dawn Time"], W.sky["Dusk Time"] = 2500, 1000
+    tick()
+    eq(#lines("WARN daylight unusable"), 1, "bad values that change: still one WARN")
+end
+
+do -- A client's sky snap: the countdown rising by 1-2 minutes in the same state is held back; a bigger rise and a flip show.
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    withImage(core)
+    connect(core)
+    W.sky = daySky(1500, 600, 1800) -- 3:00 to dusk
+    tick()
+    local textH = next(core.ui.els)
+    W.sky["Time of Day"] = 1490 -- 6 minutes earlier on the clock: 3:06, not a hold-back (more than 2)
+    tick()
+    eq(core.ui.els[textH].text, "3:06", "a rise of 6 minutes shows")
+    W.sky["Time of Day"] = 1495 -- 3:03, a rise... no: it is lower than 3:06, a normal step down
+    tick()
+    eq(core.ui.els[textH].text, "3:03", "a step down shows")
+    W.sky["Time of Day"] = 1493 -- 3:04: up by 1 within the same state, held back
+    tick()
+    eq(core.ui.els[textH].text, "3:03", "a rise of 1 minute is held back")
+    W.sky["Time of Day"] = 1492 -- 3:05: up by 2, held back
+    tick()
+    eq(core.ui.els[textH].text, "3:03", "a rise of 2 minutes is held back")
+    W.sky["Time of Day"] = 1450 -- 3:30: up by 27, shows
+    tick()
+    eq(core.ui.els[textH].text, "3:30", "a bigger rise shows (the host set the time back)")
+end
+
+do -- The icon can't be changed: one WARN however often the countdown changes, the text keeps working.
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    local I = withImage(core)
+    local realSet = core.ui.image.set
+    core.ui.image.set = function() error("boom") end
+    connect(core)
+    W.sky = daySky(1500, 600, 1800)
+    tick()
+    W.sky["Time of Day"] = 1490
+    tick()
+    W.sky["Time of Day"] = 1480
+    tick()
+    eq(#lines("WARN could not set the sun icon"), 1, "icon set fails: one WARN")
+    eq(core.ui.els[next(core.ui.els)].text, "3:12", "icon set fails: the text still follows")
+    core.ui.image.set = realSet
+    W.sky["Time of Day"] = 1470
+    tick()
+    eq(I.els[I.h].file, "Icons/sun.png", "icon set works again: the icon is retried and set")
+end
+
+do -- The sky disappears mid-Daylight (map change), then a sky is back: hidden, then shown again.
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    local I = withImage(core)
+    connect(core)
+    W.sky = daySky(1500, 600, 1800)
+    tick()
+    local textH = next(core.ui.els)
+    ok(core.ui.els[textH].visible and I.els[I.h].visible, "sky present: text and icon visible")
+    W.sky.alive = false; W.sky = nil
+    tick()
+    ok(not core.ui.els[textH].visible and not I.els[I.h].visible, "sky gone: text and icon hidden")
+    W.sky = daySky(1700, 600, 1800)
+    tick()
+    ok(core.ui.els[textH].visible and I.els[I.h].visible, "sky back: shown again")
+    eq(core.ui.els[textH].text, "1:00", "sky back: the new sky's countdown")
+end
+
+do -- The icon can't be created after the panel exists: the panel goes, the text is alone in the corner.
+    boot()
+    local core = newCore{ mode = "Time" }
+    local I = withImage(core)
+    core.ui.image.create = function() error("boom") end
+    connect(core)
+    eq(I.removed, I.panels[1].h, "icon create fails: the panel is removed")
+    local tspec = core.ui.calls[1][2]
+    ok(tspec.place.corner == "top-right" and tspec.place.panel == nil, "icon create fails: the text is in the corner")
+    eq(#lines("WARN could not create the icon"), 1, "icon create fails: one WARN")
+end
+
+do -- An invalid mode from settings at start: Time with one WARN.
+    boot()
+    local core = newCore{ mode = "Bogus" }
+    connect(core)
+    eq(#lines("WARN mode could not be read"), 1, "bad mode at start: one WARN")
+    eq(#lines("^%[HudClock%] MODE Time$"), 1, "bad mode at start: Time")
+end
+
 do -- An old core without ui.image.file: no icon, the text works in both modes.
     boot()
     local core = newCore{ mode = "Daylight" }

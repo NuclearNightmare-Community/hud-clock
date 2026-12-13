@@ -227,7 +227,7 @@ local function readDaylightRaw()
     local sky = findSky()
     if not sky then return nil, "no sky" end
     local tod, dawn, dusk = sky[TOD], sky[DAWN], sky[DUSK]
-    if type(tod) ~= "number" then return nil, "'" .. TOD .. "' is not a number (" .. type(tod) .. ")" end
+    if type(tod) ~= "number" or tod ~= tod or tod == math.huge or tod == -math.huge then return nil, "'" .. TOD .. "' is not a finite number (" .. tostring(tod) .. ")" end
     if type(dawn) ~= "number" then return nil, "'" .. DAWN .. "' is not a number (" .. type(dawn) .. ")" end
     if type(dusk) ~= "number" then return nil, "'" .. DUSK .. "' is not a number (" .. type(dusk) .. ")" end
     return tod, dawn, dusk

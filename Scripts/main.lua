@@ -57,6 +57,7 @@ local function validMode(v) return v == "Time" or v == "Daylight" end
 local ICON_BOUNDS = { minPx = 16, maxPx = 256 }
 local ICON_FILE = { clock = "Icons/clock.png", sun = "Icons/sun.png", moon = "Icons/moon.png" }
 local ICON_SIZE = 22
+local HOLD_BACK_MIN = 2 -- daylight mode: a countdown that rises by this many minutes or fewer, in the same state, is held back
 
 -- ---------------------------------------------------------------- the clock (clock story 3)
 local function start(core)
@@ -110,11 +111,15 @@ local function start(core)
         return
     end
     ui.setVisible(el, false) -- hidden until there's a time to show
+    local iconWarned = false -- a failing icon change is retried at the next change but logged once
     local function setIcon(key)
         if not icon or key == iconKey then return end
         local okS, err = pcall(img.set, icon, { image = { file = ICON_FILE[key], minPx = ICON_BOUNDS.minPx, maxPx = ICON_BOUNDS.maxPx } })
         if okS then iconKey = key
-        else log.warn("could not set the %s icon (%s)", key, tostring(err)); iconKey = nil end
+        else
+            if not iconWarned then iconWarned = true; log.warn("could not set the %s icon (%s); retrying at the next change", key, tostring(err)) end
+            iconKey = nil
+        end
     end
     local function setShown(v)
         ui.setVisible(el, v)
@@ -122,6 +127,7 @@ local function start(core)
     end
 
     local lastKey      -- daylight mode: "day|night" and the text last shown; nil when something else was shown
+    local lastDay, lastMinutes -- daylight mode: the state and countdown last shown (for the hold-back)
     local last         -- the slot (time.slot) last shown; nil after a hide, so the next value shows at once
     local visible = false
     local warned, nWarned = {}, 0 -- reasons already logged: each read error once, at most 8 different ones
@@ -149,23 +155,28 @@ local function start(core)
         local tod, dawn, dusk = time.readDaylight()
         if not tod then
             if dawn == "no sky" then hide(dawn) return true end
-            if not warned[dawn] and nWarned < 8 then
-                warned[dawn], nWarned = true, nWarned + 1
+            if not warned.daylightRead and nWarned < 8 then
+                warned.daylightRead, nWarned = true, nWarned + 1
                 log.warn("daylight unreadable (%s); showing the time instead", tostring(dawn))
             end
             return false
         end
         local okC, why = daylight.check(dawn, dusk)
         if not okC then
-            if not warned[why] and nWarned < 8 then
-                warned[why], nWarned = true, nWarned + 1
+            if not warned.daylightValues and nWarned < 8 then
+                warned.daylightValues, nWarned = true, nWarned + 1
                 log.warn("daylight unusable (%s); showing the time instead", why)
             end
             return false
         end
         local day = daylight.isDay(tod, dawn, dusk)
-        local text = daylight.format(daylight.minutesUntilChange(tod, dawn, dusk))
+        local minutes = daylight.minutesUntilChange(tod, dawn, dusk)
+        -- On a client the sky's once-a-second replication snap can step Time of Day back briefly (time.shouldShow): a
+        -- countdown that rises by a minute or two within the same day or night is that snap, so the shown value stays.
+        local held = lastKey ~= nil and lastDay == day and minutes > lastMinutes and minutes - lastMinutes <= HOLD_BACK_MIN
+        local text = daylight.format(held and lastMinutes or minutes)
         local key = (day and "day " or "night ") .. text
+        if not held then lastDay, lastMinutes = day, minutes end
         if key ~= lastKey then
             local flipped = lastKey == nil or lastKey:sub(1, 3) ~= key:sub(1, 3)
             local t1 = timing and micros()
