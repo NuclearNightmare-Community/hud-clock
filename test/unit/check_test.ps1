@@ -206,7 +206,7 @@ function Day-Log([string] $scenario) {
     if ($scenario -eq 'daylight') {
         foreach ($c in 'ICONDRAWN d1-time', 'ONE d1-time', 'MATCHES d1-time', 'CORNER d1-time', 'SETFOR d1 mode=Daylight', 'COUNTDOWN d1-day', 'SUN d1-day',
             'NEARZERO d1', 'NIGHT d1', 'MOON d1', 'WRAP d1', 'WRAPJUMP d1', 'SETFOR d1 mode=Time', 'ICONDRAWN d1-back', 'MATCHES d1-back') { $l += L 'HudClockDriver' "OK $c (...)" }
-        $l += L 'HudClock' 'SETTING mode=Daylight'; $l += L 'HudClock' 'ICON sun 3:00 until dusk'; $l += L 'HudClock' 'ICON moon 12:00 until dawn'; $l += L 'HudClock' 'SETTING mode=Time'
+        $l += L 'HudClock' 'SETTING mode=Daylight'; $l += L 'HudClock' 'ICON sun (3:00 until dusk)'; $l += L 'HudClock' 'ICON moon (12:00 until dawn)'; $l += L 'HudClock' 'SETTING mode=Time'
         foreach ($s in 'd1-time', 'd1-daylight-day', 'd1-daylight-night-flip', 'd1-daylight-night-later') { $l += L 'HudClockDriver' "SHOT $s" }
     } else {
         foreach ($c in 'ICONDRAWN b1-time', 'ONE b1-time', 'MATCHES b1-time', 'SETFOR b1 mode=Daylight', 'COUNTDOWN b1-day', 'SUN b1-day', 'COUNTDOWN b1-night', 'MOON b1-night') { $l += L 'HudClockDriver' "OK $c (...)" }

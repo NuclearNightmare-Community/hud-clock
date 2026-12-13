@@ -891,6 +891,26 @@ local function toSky(phase)
         return after(1.5), 5, "sky view settle"
     end)
 end
+-- Bunker's plane intro accepts ENTER only some seconds in (an early press is ignored): press it again every 6 s until the
+-- match HUD is up (the clock is a HUD element, so it can't show before that).
+local function touchdownRetry(phase, seconds)
+    step(phase .. ": touchdown (retrying)", function()
+        local pending, sentAt = nil, nil
+        local since = os.clock()
+        return function()
+            local hud = liveHud()
+            if hud and not hiddenVis(tonumber(hud:GetVisibility())) then
+                S.hudSeen = S.hudSeen or os.clock()
+                if os.clock() - S.hudSeen >= 3 then say("TOUCHDOWN %s the match HUD is up after %.0f s", phase, os.clock() - since) return true end
+            else S.hudSeen = nil end
+            if (not sentAt or os.clock() - sentAt >= 6) and not (pending and not pending()) then
+                say("TOUCHDOWN %s requesting Enter", phase)
+                pending, sentAt = request("key ENTER"), os.clock()
+            end
+            return false
+        end, seconds, phase .. " touchdown and HUD"
+    end)
+end
 local function setMode(phase, value)
     step(phase .. ": setFor mode=" .. value, function()
         local cs = S.core and S.core.settings
@@ -1010,12 +1030,19 @@ local function buildDaylightBunker()
     waitHud("menu1", 60)
     travel("b1", BUNKER_MAP, "listen")
     waitWorld("b1", "L_BunkerOne", 200)
-    touchdown("b1")
-    waitHud("b1", 90)
+    touchdownRetry("b1", 240)
     skies("b1")
     timeModeChecks("b1-time")
     shot("b1-time")
     setMode("b1", "Daylight")
+    -- Bunker's sky starts at night: put it at midday (half way between its dawn and dusk) for the by-day checks.
+    step("b1: to midday", function()
+        local s, d = sky(), skyDay()
+        if not check(s ~= nil and d ~= nil, "SKY b1 live sky with Dawn/Dusk Time") then return end
+        local mid = (d.dawn + ((d.dusk - d.dawn) % 2400) / 2) % 2400
+        s["Time of Day"] = mid
+        say("SKYTIMES b1 dawn=%.2f dusk=%.2f; FORCE Time of Day -> %.2f", d.dawn, d.dusk, mid)
+    end)
     dayChecks("b1-day")
     toSky("b1-day")
     shot("b1-daylight")
