@@ -17,6 +17,7 @@ All notable changes to HUD Clock are recorded here. The format follows [Keep a C
 
 ### Verified
 
+- Re-verified on V8.3.7 (build 27332074, 2026-12-13; game update V8.3.7 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.7 and 27332074. For players: none.
 - Re-verified on V8.3.6 (build 27286658, 2026-12-10; game update V8.3.6 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.6 and 27286658. For players: none.
 
 ## [0.4.0] - 2026-12-10
@@ -25,6 +26,7 @@ Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635.
 
 ### Verified
 
+- Re-verified on V8.3.7 (build 27332074, 2026-12-13; game update V8.3.7 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.7 and 27332074. For players: none.
 - Re-verified on V8.3.5 (build 27253792, 2026-12-10; game-update V8.3.5 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.5 and 27253792. For players: none.
 - Re-verified on V8.3.4 (build 27195472, 2026-12-08; game-update V8.3.4 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.4 and 27195472. For players: none.
 
