@@ -9,6 +9,10 @@ All notable changes to HUD Clock are recorded here. The format follows [Keep a C
 - Daylight mode. A new setting, **Mode** (`Time` or `Daylight`, changeable any time in the Mod Manager, no restart), beside Update Every. `Time` is the clock as before with a clock icon in front. `Daylight` shows a sun by day or a moon by night and, instead of the time, how much game time is left until dusk (by day) or dawn (by night), as H:MM, for example `1:40`. It counts game time, not real time, and reads Dawn Time and Dusk Time from the sky itself. If the sky has no usable dawn and dusk the clock shows the time and logs one warning. Works on every map with a sky, including Bunker. For players: pick Daylight in HUD Clock's settings to see how long until it gets dark (or light). The icons need Nucleus 0.33.0 or newer; with an older Nucleus the clock shows no icon.
 - The icons (`Icons/clock.png`, `sun.png`, `moon.png`) are drawn for this repo (`art/draw-icons.ps1`) and dedicated to the public domain (CC0), see README "Icons".
 
+### Verified
+
+- Re-verified on V8.3.7 (build 27332074, 2026-12-13; game update V8.3.7 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.7 and 27332074. For players: none.
+
 ## [0.5.0] - 2026-12-11
 
 ### Changed
@@ -17,7 +21,6 @@ All notable changes to HUD Clock are recorded here. The format follows [Keep a C
 
 ### Verified
 
-- Re-verified on V8.3.7 (build 27332074, 2026-12-13; game update V8.3.7 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.7 and 27332074. For players: none.
 - Re-verified on V8.3.6 (build 27286658, 2026-12-10; game update V8.3.6 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.6 and 27286658. For players: none.
 
 ## [0.4.0] - 2026-12-10
@@ -26,7 +29,6 @@ Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635.
 
 ### Verified
 
-- Re-verified on V8.3.7 (build 27332074, 2026-12-13; game update V8.3.7 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.7 and 27332074. For players: none.
 - Re-verified on V8.3.5 (build 27253792, 2026-12-10; game-update V8.3.5 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.5 and 27253792. For players: none.
 - Re-verified on V8.3.4 (build 27195472, 2026-12-08; game-update V8.3.4 story 3): the match scenario in the VM; Tower Island. `mod.json` `game` names V8.3.4 and 27195472. For players: none.
 
