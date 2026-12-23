@@ -1,6 +1,6 @@
 # HUD Clock
 
-A Nuclear Nightmare mod that shows the in-game time as `HH:MM` (24-hour, the Journal map's format) in the HUD's top-right corner during a match, so you don't have to open the Journal to see it. It's the first mod built on **Nucleus** (core): it connects to core and puts its text on the HUD through core's UI helpers. Spec: `_bmad-output/specs/spec-clock-v1/` in the workspace.
+A Nuclear Nightmare mod that shows the in-game time as `HH:MM` (24-hour, the Journal map's format) in the HUD's top-right corner during a match, so you don't have to open the Journal to see it. It's the first mod built on **Nucleus** (core): it connects to core and puts its text on the HUD through core's UI helpers. Spec: `_bmad-output/initiative-nuclear-nightmare/tickets/epic-clock-v1/` in the workspace.
 
 - Scope `client`: each player runs it for themselves. It reads the time from the game's own sky (the replicated copy on a client), sends nothing over the network and reads nothing from other players.
 - Version 0.3.2, built for game V8.3 (build 26967657) and UE4SS `v3.0.1-1181-g83330635`. Needs Nucleus `>=0.9.0` (0.9.0, the first core with the settings service, or newer). The `>=` form is read by Nucleus 0.5.0 and newer (core story 18); an older core refuses it.
@@ -130,7 +130,7 @@ Deploy without `-Test` (`./deploy.ps1 -Instance $copy`), launch with `tools/laun
 4. Start another match. The clock is back, with that match's time.
 5. Optional: set `updateEvery` to 5 (`./deploy.ps1 -Instance $copy -UpdateEvery 5`), relaunch, and watch it step.
 
-Afterwards `./check.ps1 -Instance $copy -Scenario hand` checks the log: connected, `READY`, a time shown, no error. Record the result in story 4 (`_bmad-output/specs/spec-clock-v1/stories/4-scenarios-and-hand-check.md`).
+Afterwards `./check.ps1 -Instance $copy -Scenario hand` checks the log: connected, `READY`, a time shown, no error. Record the result in story 4 (`_bmad-output/initiative-nuclear-nightmare/tickets/epic-clock-v1/tickets/story-4-scenarios-and-hand-check-plan.md`).
 
 ## Layout
 
