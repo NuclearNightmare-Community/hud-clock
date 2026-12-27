@@ -204,12 +204,20 @@ Expect ((Pair-Log $pairOk) | Where-Object { $_ -notmatch 'MATCHES pair-end' }) '
 function Day-Log([string] $scenario) {
     $l = (Start-Log) + (Running 1 $scenario) + @((L 'HudClock' 'MODE Time'))
     if ($scenario -eq 'daylight') {
-        foreach ($c in 'ICONDRAWN d1-time', 'ONE d1-time', 'MATCHES d1-time', 'CORNER d1-time', 'SETFOR d1 mode=Daylight', 'COUNTDOWN d1-day', 'SUN d1-day',
-            'NEARZERO d1', 'NIGHT d1', 'MOON d1', 'WRAP d1', 'WRAPJUMP d1', 'SETFOR d1 mode=Time', 'ICONDRAWN d1-back', 'MATCHES d1-back') { $l += L 'HudClockDriver' "OK $c (...)" }
-        $l += L 'HudClock' 'SETTING mode=Daylight'; $l += L 'HudClock' 'ICON sun (3:00 until dusk)'; $l += L 'HudClock' 'ICON moon (12:00 until dawn)'; $l += L 'HudClock' 'SETTING mode=Time'
+        foreach ($c in 'ICONDRAWN d1-time', 'ONE d1-time', 'MATCHES d1-time', 'CORNER d1-time', 'SETFOR d1 mode=Daylight', 'ENTRY d1', 'ENTRYICON d1', 'COUNTDOWN d1-day', 'MOON d1-day',
+            'NEARZERO d1', 'NIGHT d1', 'SUN d1', 'WRAP d1', 'WRAPJUMP d1', 'SETFOR d1 mode=Time', 'ICONDRAWN d1-back', 'MATCHES d1-back') { $l += L 'HudClockDriver' "OK $c (...)" }
+        $l += L 'HudClock' 'SETTING mode=Daylight'; $l += L 'HudClockDriver' 'SKYFLAGS d1-lobby animate=false speed=1.0 systemTime=false started=false'
+        $l += L 'HudClockDriver' 'SKYFLAGS d1-match animate=true speed=1.0 systemTime=false started=true'
+        $l += L 'HudClock' 'ICON moon (3:00 until dusk)'; $l += L 'HudClock' 'ICON sun (12:00 until dawn)'; $l += L 'HudClock' 'SETTING mode=Time'
         foreach ($s in 'd1-time', 'd1-daylight-day', 'd1-daylight-night-flip', 'd1-daylight-night-later') { $l += L 'HudClockDriver' "SHOT $s" }
+        $l += L 'HudClockDriver' "FORCE d1-stopped-animate Animate Time of Day true -> false"
+        $l += L 'HudClock' "WARN daylight stopped ('Animate Time of Day' is false); showing the time instead"
+        foreach ($c in 'HOLD d1-stopped-animate', 'STOPPED d1-stopped-animate', 'RESUMED d1-stopped-animate', 'HOLD d1-stopped-speed', 'STOPPED d1-stopped-speed',
+            'RESUMED d1-stopped-speed', 'STOPPED d1-equal-times', 'RESUMED d1-equal-times') { $l += L 'HudClockDriver' "OK $c (...)" }
+        $l += L 'HudClock' "WARN daylight unusable ('Dawn Time' and 'Dusk Time' are both 600.0); showing the time instead"
+        foreach ($s in 'd1-stopped-animate', 'd1-stopped-speed', 'd1-equal-times') { $l += L 'HudClockDriver' "SHOT $s" }
     } else {
-        foreach ($c in 'ICONDRAWN b1-time', 'ONE b1-time', 'MATCHES b1-time', 'SETFOR b1 mode=Daylight', 'COUNTDOWN b1-day', 'SUN b1-day', 'COUNTDOWN b1-night', 'MOON b1-night') { $l += L 'HudClockDriver' "OK $c (...)" }
+        foreach ($c in 'ICONDRAWN b1-time', 'ONE b1-time', 'MATCHES b1-time', 'SETFOR b1 mode=Daylight', 'COUNTDOWN b1-day', 'MOON b1-day', 'COUNTDOWN b1-night', 'SUN b1-night') { $l += L 'HudClockDriver' "OK $c (...)" }
         $l += L 'HudClock' 'SETTING mode=Daylight'
         foreach ($s in 'b1-time', 'b1-daylight', 'b1-daylight-night') { $l += L 'HudClockDriver' "SHOT $s" }
     }
@@ -220,10 +228,18 @@ foreach ($sc in 'daylight', 'daylight-bunker') {
     Expect ((Day-Log $sc) + (L 'HudClock' 'WARN daylight unusable (...); showing the time instead')) $sc 1 "${sc}: a WARN fails" 'FAIL'
     Expect ((Day-Log $sc) + (L 'HudClock' 'WARN hud slow tick 2866 us (poll 459 us)')) $sc 0 "${sc}: a slow-tick WARN is soft in the VM" 'All checks passed' 'vm'
     Expect ((Day-Log $sc) | Where-Object { $_ -notmatch 'OK MOON' }) $sc 1 "${sc}: no MOON check fails" 'FAIL'
+    Expect ((Day-Log $sc) | Where-Object { $_ -notmatch 'OK SUN' }) $sc 1 "${sc}: no SUN check fails" 'FAIL'
     Expect ((Day-Log $sc) | Where-Object { $_ -notmatch 'SETTING mode=Daylight' }) $sc 1 "${sc}: the mode never switched fails" 'FAIL'
     Expect ((Day-Log $sc) | Where-Object { $_ -notmatch 'SHOT ' }) $sc 1 "${sc}: no screenshots fails" 'FAIL'
 }
-Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'ICON moon' }) 'daylight' 1 'daylight: no flip logged fails' 'FAIL'
+Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'ICON sun' }) 'daylight' 1 'daylight: no flip logged fails' 'FAIL'
+Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'WARN daylight stopped' }) 'daylight' 1 'daylight: no stopped WARN fails' 'FAIL'
+Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'WARN daylight unusable' }) 'daylight' 1 'daylight: no equal-times WARN fails' 'FAIL'
+$d = Day-Log 'daylight'
+$early = @($d | Where-Object { $_ -match 'WARN daylight stopped' })
+$moved = @($d[0..3]) + $early + @($d[4..($d.Count - 1)] | Where-Object { $_ -notmatch 'WARN daylight stopped' })
+Expect $moved 'daylight' 1 'daylight: a stopped WARN before the forced stop fails' 'FAIL: the stopped WARN' 'vm'
+Expect ((Day-Log 'daylight') + (L 'HudClock' "WARN daylight stopped ('Time Speed' is 0); showing the time instead")) 'daylight' 1 'daylight: a second stopped WARN fails' 'FAIL' 'vm'
 Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'OK WRAPJUMP' }) 'daylight' 1 'daylight: no wrap check fails' 'FAIL'
 
 # ---------------------------------------------------------------- hand

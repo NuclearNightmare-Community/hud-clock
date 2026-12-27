@@ -13,7 +13,7 @@
     "updateEvery": { "type": "int", "default": 1, "min": 1, "max": 60,
                      "label": "Update Every N Game Minutes", "changeable": "anytime" },
     "mode": { "type": "enum", "default": "Time", "values": ["Time", "Daylight"],
-              "label": "Mode", "help": "Time shows the game time. Daylight shows the game time left until dusk or dawn, with a sun or moon (Update Every applies to Time only).",
+              "label": "Mode", "help": "Time shows the game time. Daylight shows the game time left until dusk (moon) or dawn (sun), or the time if day or night never ends (Update Every applies to Time only).",
               "changeable": "anytime" }
   },
   "license": "MIT"

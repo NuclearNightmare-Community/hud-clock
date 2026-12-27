@@ -5,6 +5,7 @@
 --   daylight.isDay(tod, dawn, dusk)              -> boolean             dawn <= tod < dusk, or around midnight when dawn > dusk
 --   daylight.minutesUntilChange(tod, dawn, dusk) -> integer             game minutes to the next dusk (by day) or dawn (by night), 1..1440
 --   daylight.format(minutes)                     -> "H:MM"
+--   daylight.stopped(animate, speed, system)     -> false | true, why   the sky's flags say its time doesn't move
 --
 -- Game minutes: 100 units an hour, so 1 unit = 0.6 game minute. A partial minute counts as a whole one (rounded up),
 -- so the countdown reads 0:01 until the moment the icon flips and never shows 0:00.
@@ -49,6 +50,16 @@ function M.minutesUntilChange(tod, dawn, dusk)
     local units = (target - t) % DAY -- the target itself is never the current state, so 0 < units < 2400
     if units == 0 then units = DAY end
     return math.max(1, math.ceil(units * 6 / 10 - 1e-9))
+end
+
+-- stopped(animate, speed, useSystemTime): the sky's 'Animate Time of Day', 'Time Speed' and 'Use System Time'. Stopped
+-- when the sky doesn't follow the system clock and either isn't animated or has a speed of 0. A value that is missing
+-- or of another type leaves it unknown, which is not stopped.
+function M.stopped(animate, speed, useSystemTime)
+    if type(animate) ~= "boolean" or type(speed) ~= "number" or useSystemTime ~= false then return false end
+    if animate == false then return true, "'Animate Time of Day' is false" end
+    if speed == 0 then return true, "'Time Speed' is 0" end
+    return false
 end
 
 function M.format(minutes)
