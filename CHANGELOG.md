@@ -4,6 +4,12 @@ All notable changes to HUD Clock are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-27
+
+### Fixed
+
+- Docs and comments name where the workspace keeps its planning files since 2026-12-22 (BMad v7 migration entry 13). No behaviour change.
+
 ## [0.6.1] - 2026-12-18
 
 ### Verified
