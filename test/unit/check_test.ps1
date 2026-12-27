@@ -204,12 +204,12 @@ Expect ((Pair-Log $pairOk) | Where-Object { $_ -notmatch 'MATCHES pair-end' }) '
 function Day-Log([string] $scenario) {
     $l = (Start-Log) + (Running 1 $scenario) + @((L 'HudClock' 'MODE Time'))
     if ($scenario -eq 'daylight') {
-        foreach ($c in 'ICONDRAWN d1-time', 'ONE d1-time', 'MATCHES d1-time', 'CORNER d1-time', 'SETFOR d1 mode=Daylight', 'ENTRY d1', 'ENTRYICON d1', 'COUNTDOWN d1-day', 'MOON d1-day',
+        foreach ($c in 'ICONDRAWN d1-time', 'ONE d1-time', 'MATCHES d1-time', 'CORNER d1-time', 'SETFOR d1 mode=Daylight', 'ENTRY d1', 'COUNTDOWN d1-day', 'MOON d1-day',
             'NEARZERO d1', 'NIGHT d1', 'SUN d1', 'WRAP d1', 'WRAPJUMP d1', 'SETFOR d1 mode=Time', 'ICONDRAWN d1-back', 'MATCHES d1-back') { $l += L 'HudClockDriver' "OK $c (...)" }
         $l += L 'HudClock' 'SETTING mode=Daylight'; $l += L 'HudClockDriver' 'SKYFLAGS d1-lobby animate=false speed=1.0 systemTime=false started=false'
         $l += L 'HudClockDriver' 'SKYFLAGS d1-match animate=true speed=1.0 systemTime=false started=true'
         $l += L 'HudClock' 'ICON moon (3:00 until dusk)'; $l += L 'HudClock' 'ICON sun (12:00 until dawn)'; $l += L 'HudClock' 'SETTING mode=Time'
-        foreach ($s in 'd1-time', 'd1-daylight-day', 'd1-daylight-night-flip', 'd1-daylight-night-later') { $l += L 'HudClockDriver' "SHOT $s" }
+        foreach ($s in 'd1-entry', 'd1-time', 'd1-daylight-day', 'd1-daylight-night-flip', 'd1-daylight-night-later') { $l += L 'HudClockDriver' "SHOT $s" }
         $l += L 'HudClockDriver' "FORCE d1-stopped-animate Animate Time of Day true -> false"
         $l += L 'HudClock' "WARN daylight stopped ('Animate Time of Day' is false); showing the time instead"
         foreach ($c in 'HOLD d1-stopped-animate', 'STOPPED d1-stopped-animate', 'RESUMED d1-stopped-animate', 'HOLD d1-stopped-speed', 'STOPPED d1-stopped-speed',
