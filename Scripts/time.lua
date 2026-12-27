@@ -6,7 +6,8 @@
 --   time.slot(h, m, n)     -> slot, perDay                  the boundary's position in the day, 0..perDay-1
 --   time.shouldShow(last, slot, perDay) -> boolean          show this slot? (holds back a 1-2 slot step back)
 --   time.readDaylight()    -> tod, dawn, dusk | nil, reason game thread; the sky's Time of Day, Dawn Time, Dusk Time (daylight mode)
---   time.forget()                                           drop the remembered sky path (after a map change)
+--   time.readStopped()     -> why | nil                     game thread; why the sky's time doesn't move in a started match
+--   time.forget()                                           drop the remembered paths (after a map change)
 --   time.takeNote()        -> message, level | nil          the once-per-sky conversion check's result, to log
 --   time.useHandles(ref, deref, free)                       keep the sky as a core weak handle instead of a path
 --
@@ -17,14 +18,20 @@
 -- Clients read their own replicated copy; nothing here sends anything or reads anything from another player.
 --
 -- No UObject is kept between calls (AGENTS.md): only the sky's path and, with core, a weak handle to it, re-found
--- each call; FindFirstOf (a scan, about 120 us) only when that no longer resolves or after a map change.
+-- each call; FindFirstOf (a scan, about 120 us) only when that no longer resolves or after a map change. The game
+-- state (for readStopped) is kept the same way.
+local daylight = require("daylight")
 local M = {}
 
 local SKY_CLASS = "Ultra_Dynamic_Sky_C"
+local STATE_CLASS = "BP_FirstPersonGameState_C"
 local TOD = "Time of Day"
 local TO_HMS = "Time Of Day to H/M/S"
 
-local skyPath -- full path of the last live sky (a string, never the object)
+-- One per remembered actor: its class, the full path of the last live one (a string, never the object) and, with core,
+-- a weak handle to it.
+local skyRef = { class = SKY_CLASS }
+local stateRef = { class = STATE_CLASS }
 
 -- ---------------------------------------------------------------- pure logic
 
@@ -111,42 +118,43 @@ local function outNumber(t)
     return nil
 end
 
--- With core's weak handles (useHandles), the sky is kept as a handle and re-found with one native Deref (about
+-- With core's weak handles (useHandles), an actor is kept as a handle and re-found with one native Deref (about
 -- 5 us on V8.1.2) instead of StaticFindObject by path plus IsValid; without them (unit tests), by path.
 local H -- { ref, deref, free } from core, or nil
-local skyHandle
 
-local function dropHandle()
-    if skyHandle and H then pcall(H.free, skyHandle) end
-    skyHandle = nil
+local function dropHandle(r)
+    if r.handle and H then pcall(H.free, r.handle) end
+    r.handle = nil
 end
 
-local function findSky()
-    if H and skyHandle then
-        local okD, s = pcall(H.deref, skyHandle)
-        if okD and s ~= nil then return s end
-        dropHandle()
-        skyPath = nil
-    elseif skyPath and not H then
-        local s = StaticFindObject(skyPath)
-        if valid(s) then return s end
-        skyPath = nil
+local function find(r)
+    if H and r.handle then
+        local okD, o = pcall(H.deref, r.handle)
+        if okD and o ~= nil then return o end
+        dropHandle(r)
+        r.path = nil
+    elseif r.path and not H then
+        local o = StaticFindObject(r.path)
+        if valid(o) then return o end
+        r.path = nil
     end
-    local s = FindFirstOf(SKY_CLASS)
-    if not valid(s) then return nil end
-    local p = pathOf(s)
+    local o = FindFirstOf(r.class)
+    if not valid(o) then return nil end
+    local p = pathOf(o)
     if p:find("Default__", 1, true) then return nil end
-    skyPath = p
+    r.path = p
     if H then
-        local okR, h = pcall(H.ref, s)
-        if okR then skyHandle = h end
+        local okR, h = pcall(H.ref, o)
+        if okR then r.handle = h end
     end
-    return s
+    return o
 end
+local function findSky() return find(skyRef) end
 
 -- useHandles(ref, deref, free): core's weak-handle functions (core.ref, core.deref, core.free).
 function M.useHandles(ref, deref, free)
-    dropHandle()
+    dropHandle(skyRef)
+    dropHandle(stateRef)
     H = { ref = ref, deref = deref, free = free }
 end
 
@@ -183,8 +191,8 @@ local function readRaw()
     if type(tod) ~= "number" then return nil, "'" .. TOD .. "' is not a number (" .. type(tod) .. ")" end
     if useFunction then return viaFunction(sky, tod) end
     local h, m = M.hmFromTod(tod)
-    if verifiedPath ~= skyPath then
-        verifiedPath = skyPath
+    if verifiedPath ~= skyRef.path then
+        verifiedPath = skyRef.path
         local okF, fh, fm = pcall(viaFunction, sky, tod)
         if not okF or fh == nil then
             note, noteLevel = string.format("could not check the conversion against '%s' (%s); using Lua's", TO_HMS,
@@ -213,7 +221,7 @@ end
 function M.read()
     local ok, h, m = pcall(readRaw)
     if not ok then
-        skyPath = nil
+        skyRef.path = nil
         return nil, "read failed: " .. tostring(h):match("^[^\n]*")
     end
     return h, m
@@ -236,15 +244,41 @@ end
 function M.readDaylight()
     local ok, a, b, c = pcall(readDaylightRaw)
     if not ok then
-        skyPath = nil
+        skyRef.path = nil
         return nil, "read failed: " .. tostring(a):match("^[^\n]*")
     end
     return a, b, c
 end
 
-function M.forget() dropHandle(); skyPath, verifiedPath = nil, nil end -- a new world: find its sky and check it again
+-- readStopped() -> why | nil: why the sky's time doesn't move although the match has started, or nil when it moves,
+-- the match hasn't started (a placed sky isn't animated until then, so the lobby looks stopped) or anything is unknown.
+-- The game state is looked up only when the sky looks stopped. Never raises.
+local function readStoppedRaw()
+    local sky = findSky()
+    if not sky then return nil end
+    local stopped, why = daylight.stopped(sky["Animate Time of Day"], sky["Time Speed"], sky["Use System Time"])
+    if not stopped then return nil end
+    local state = find(stateRef)
+    if not state or state["StartedGame?"] ~= true then return nil end
+    return why
+end
+
+function M.readStopped()
+    local ok, why = pcall(readStoppedRaw)
+    if not ok then
+        skyRef.path, stateRef.path = nil, nil
+        return nil
+    end
+    return why
+end
+
+function M.forget() -- a new world: find its sky and game state and check the sky again
+    dropHandle(skyRef)
+    dropHandle(stateRef)
+    skyRef.path, stateRef.path, verifiedPath = nil, nil, nil
+end
 
 -- Diagnostics (tests, debug lines): the remembered sky path or nil.
-function M.skyPath() return skyPath end
+function M.skyPath() return skyRef.path end
 
 return M

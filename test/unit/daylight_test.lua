@@ -68,6 +68,20 @@ raises(function() D.format(-1) end, "non-negative integer", "format rejects nega
 raises(function() D.format(1.5) end, "non-negative integer", "format rejects a float")
 raises(function() D.format("5") end, "non-negative integer", "format rejects a string")
 
+-- stopped: Animate Time of Day, Time Speed, Use System Time
+eq(D.stopped(true, 1.0, false), false, "stopped: animated and moving")
+eq(D.stopped(false, 1.0, false), true, "stopped: animate off")
+eq(select(2, D.stopped(false, 1.0, false)), "'Animate Time of Day' is false", "stopped: animate off says so")
+eq(D.stopped(true, 0, false), true, "stopped: speed 0")
+eq(D.stopped(true, 0.0, false), true, "stopped: speed 0.0")
+eq(select(2, D.stopped(true, 0, false)), "'Time Speed' is 0", "stopped: speed 0 says so")
+eq(D.stopped(true, 0.5, false), false, "stopped: the slowest lobby speed moves")
+eq(D.stopped(false, 0, true), false, "stopped: system time is never stopped")
+for i, v in ipairs({ { nil, 0, false }, { "false", 1, false }, { 0, 1, false }, { false, nil, false }, { true, "0", false },
+                     { false, 1, nil }, { false, 1, 0 }, { true, false, false }, { true, 0 / 0, false } }) do
+    eq(D.stopped(v[1], v[2], v[3]), false, "stopped: unknown values are not stopped (" .. i .. ")")
+end
+
 -- check: unusable values
 eq(D.check(600, 1800), true, "check: usable")
 eq(D.check(1800, 600), true, "check: dawn > dusk is usable")

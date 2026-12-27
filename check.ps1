@@ -81,6 +81,9 @@ $running = @(
     "?!\[$C\] WARN hud slow tick .*steady state, a Lua GC step"
 )
 if ($Target -eq 'vm') { $running += "?!\[$C\] WARN hud slow tick .*steady state\)" }
+# daylight forces a stopped sky and equal dawn and dusk (daylight story 5), so those two WARNs are expected there.
+$forcedWarns = "daylight stopped \(|daylight unusable \('Dawn Time' and 'Dusk Time' are both "
+if ($Scenario -eq 'daylight') { $running = @($running | ForEach-Object { $_.Replace('WARN (?!hud slow tick )', "WARN (?!hud slow tick |$forcedWarns)") }) }
 $driven = $running + @(
     "\[$D\] SCENARIO $([regex]::Escape($Scenario))\s*$"
     "\[$D\] END result=PASS"
@@ -145,23 +148,34 @@ $expect = @{
         "\[$D\] OK MATCHES pair ", "\[$D\] OK MATCHES pair-end ", "\[$D\] OK ONE pair exactly one"
         "#1|\[$D\] PAIRSUM "
     )
-    # Daylight story 1: Time mode (clock icon), then Daylight through core.settings (sun, countdown to dusk), the flip to
-    # the moon with the countdown wrapping to dawn, then Time again. Screenshots are judged by hand (contact sheet).
+    # Daylight story 1: Time mode (clock icon), Daylight through core.settings (countdown to dusk), the flip to night with
+    # the countdown wrapping to dawn, then Time again. Story 5: the icon is what is coming (moon by day, sun by night); the
+    # match is entered in Daylight mode; a stopped sky and equal dawn and dusk show the time, then the countdown returns.
+    # Screenshots are judged by hand (contact sheet).
     'daylight' = $driven + @(
         "\[$C\] MODE Time\s*$", "\[$C\] SETTING mode=Daylight\s*$", "\[$C\] SETTING mode=Time\s*$"
-        "\[$C\] ICON sun \(\d+:\d\d until dusk\)", "\[$C\] ICON moon \(\d+:\d\d until dawn\)"
+        "\[$C\] ICON moon \(\d+:\d\d until dusk\)", "\[$C\] ICON sun \(\d+:\d\d until dawn\)"
+        "\[$D\] OK ENTRY d1 ", "\[$D\] SKYFLAGS d1-lobby ", "\[$D\] SKYFLAGS d1-match "
         "\[$D\] OK ICONDRAWN d1-time ", "\[$D\] OK ONE d1-time ", "\[$D\] OK MATCHES d1-time ", "\[$D\] OK CORNER d1-time "
-        "\[$D\] OK SETFOR d1 mode=Daylight ", "\[$D\] OK COUNTDOWN d1-day ", "\[$D\] OK SUN d1-day "
-        "\[$D\] OK NEARZERO d1 ", "\[$D\] OK NIGHT d1 ", "\[$D\] OK MOON d1 ", "\[$D\] OK WRAP d1 ", "\[$D\] OK WRAPJUMP d1 "
+        "\[$D\] OK SETFOR d1 mode=Daylight ", "\[$D\] OK COUNTDOWN d1-day ", "\[$D\] OK MOON d1-day "
+        "\[$D\] OK NEARZERO d1 ", "\[$D\] OK NIGHT d1 ", "\[$D\] OK SUN d1 ", "\[$D\] OK WRAP d1 ", "\[$D\] OK WRAPJUMP d1 "
         "\[$D\] OK SETFOR d1 mode=Time ", "\[$D\] OK ICONDRAWN d1-back ", "\[$D\] OK MATCHES d1-back "
-        "\[$D\] SHOT d1-time", "\[$D\] SHOT d1-daylight-day", "\[$D\] SHOT d1-daylight-night-flip", "\[$D\] SHOT d1-daylight-night-later"
-        "!\[$C\] WARN (?!hud slow tick )"
+        "\[$D\] SHOT d1-entry", "\[$D\] SHOT d1-time", "\[$D\] SHOT d1-daylight-day", "\[$D\] SHOT d1-daylight-night-flip", "\[$D\] SHOT d1-daylight-night-later"
+        "\[$D\] OK HOLD d1-stopped-animate ", "\[$D\] OK STOPPED d1-stopped-animate ", "\[$D\] OK RESUMED d1-stopped-animate "
+        "\[$D\] OK HOLD d1-stopped-speed ", "\[$D\] OK STOPPED d1-stopped-speed ", "\[$D\] OK RESUMED d1-stopped-speed "
+        "\[$D\] OK STOPPED d1-equal-times ", "\[$D\] OK RESUMED d1-equal-times "
+        "\[$D\] SHOT d1-stopped-animate", "\[$D\] SHOT d1-stopped-speed", "\[$D\] SHOT d1-equal-times"
+        # One line each, and the stopped one only from the first forced stop on: not in the menu, the lobby or the match.
+        "#1|\[$C\] WARN daylight stopped \("
+        "\[$C\] WARN daylight stopped \('Animate Time of Day' is false\); showing the time instead"
+        "#1|\[$C\] WARN daylight unusable \('Dawn Time' and 'Dusk Time' are both .*\); showing the time instead"
+        "!\[$C\] WARN (?!hud slow tick |$forcedWarns)"
     )
     # Bunker (a map mod, its own sky): both modes draw and the icon and countdown follow the sky's Time of Day.
     'daylight-bunker' = $driven + @(
         "\[$C\] MODE Time\s*$", "\[$C\] SETTING mode=Daylight\s*$"
         "\[$D\] OK ICONDRAWN b1-time ", "\[$D\] OK ONE b1-time ", "\[$D\] OK MATCHES b1-time "
-        "\[$D\] OK SETFOR b1 mode=Daylight ", "\[$D\] OK COUNTDOWN b1-day ", "\[$D\] OK SUN b1-day ", "\[$D\] OK COUNTDOWN b1-night ", "\[$D\] OK MOON b1-night "
+        "\[$D\] OK SETFOR b1 mode=Daylight ", "\[$D\] OK COUNTDOWN b1-day ", "\[$D\] OK MOON b1-day ", "\[$D\] OK COUNTDOWN b1-night ", "\[$D\] OK SUN b1-night "
         "\[$D\] SHOT b1-time", "\[$D\] SHOT b1-daylight", "\[$D\] SHOT b1-daylight-night"
         "!\[$C\] WARN (?!hud slow tick )"
     )
@@ -198,6 +212,10 @@ foreach ($pattern in ($always + $expect[$Scenario])) {
 
 function IndexOf([string] $p) { for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $p) { return $i } } return -1 }
 
+if ($Scenario -eq 'daylight') {
+    $iw, $if = (IndexOf "\[$C\] WARN daylight stopped "), (IndexOf "\[$D\] FORCE d1-stopped-animate ")
+    if ($if -ge 0 -and $iw -gt $if) { Pass 'the stopped WARN comes after the first forced stop' } else { Fail "the stopped WARN comes after the first forced stop (WARN at line $iw, FORCE at line $if)" }
+}
 if ($Scenario -in 'match', 'step5', 'rebuild', 'hand', 'speed', 'pair-client') {
     # Story 1 AC 1: READY after CONNECT ok.
     $ic, $ir = (IndexOf "\[$C\] CONNECT ok "), (IndexOf "\[$C\] READY ")

@@ -939,7 +939,8 @@ local function timeModeChecks(phase)
     end)
 end
 
--- Daylight by day: a sun (not the clock's texture), the countdown until dusk matching the sky.
+-- Daylight by day: a moon (not the clock's texture), the countdown until dusk matching the sky. The icon says what is
+-- coming (daylight story 5): a moon by day, a sun by night.
 local function dayChecks(phase)
     step(phase .. ": daylight day wait", function()
         return function()
@@ -953,12 +954,12 @@ local function dayChecks(phase)
         check(st.widgets == 1, "ONE %s exactly one clock widget (found %d)", phase, st.widgets)
         local got = minutesOfText(st.text)
         check(d ~= nil and d.day and got ~= nil and (got == d.minutes or got == d.minutes + 1), "COUNTDOWN %s text %s is the game time to dusk (sky says %s)", phase, tostring(st.text), d and hm(d.minutes) or "?")
-        check(ist.drawn and ist.tex ~= S.clockTex, "SUN %s the icon is drawn and is not the clock's texture (%s vs %s)", phase, tostring(ist.tex), tostring(S.clockTex))
-        S.sunTex = ist.tex
+        check(ist.drawn and ist.tex ~= S.clockTex, "MOON %s the icon is drawn and is not the clock's texture (%s vs %s)", phase, tostring(ist.tex), tostring(S.clockTex))
+        S.dayTex = ist.tex
     end)
 end
 
--- Just before dusk, then past it: the icon flips to the moon and the countdown wraps to the time to dawn.
+-- Just before dusk, then past it: the icon flips to the sun and the countdown wraps to the time to dawn.
 local function flipChecks(phase)
     step(phase .. ": near dusk", function()
         local s, d = sky(), skyDay()
@@ -991,10 +992,103 @@ local function flipChecks(phase)
         local got = minutesOfText(st.text)
         check(S.flip.preMin ~= nil and S.flip.preMin <= 3, "NEARZERO %s the countdown ran down to %s before the flip", phase, S.flip.preMin and hm(S.flip.preMin) or "?")
         check(d ~= nil and not d.day, "NIGHT %s the sky is past dusk", phase)
-        check(ist.drawn and ist.tex ~= S.flip.preTex and ist.tex ~= S.clockTex, "MOON %s the icon changed to a third texture (%s; sun %s, clock %s)", phase, tostring(ist.tex), tostring(S.flip.preTex), tostring(S.clockTex))
+        check(ist.drawn and ist.tex ~= S.flip.preTex and ist.tex ~= S.clockTex, "SUN %s the icon changed to a third texture (%s; moon %s, clock %s)", phase, tostring(ist.tex), tostring(S.flip.preTex), tostring(S.clockTex))
         check(got ~= nil and d ~= nil and (got == d.minutes or got == d.minutes + 1 or got == d.minutes - 1), "WRAP %s text %s is the game time to dawn (sky says %s)", phase, tostring(st.text), d and hm(d.minutes) or "?")
         check(got ~= nil and S.flip.preMin ~= nil and got > S.flip.preMin + 30, "WRAPJUMP %s the countdown jumped up at the flip (%s -> %s)", phase, S.flip.preMin and hm(S.flip.preMin) or "?", tostring(st.text))
-        S.moonTex = ist.tex
+        S.nightTex = ist.tex
+    end)
+end
+
+-- What the mod judges "stopped" by, for the log.
+local function skyFlags(phase)
+    step(phase .. ": sky flags", function()
+        local s, g = sky(), FindFirstOf("BP_FirstPersonGameState_C")
+        local function read(o, k) local ok, v = pcall(function() return o[k] end) return ok and tostring(v) or "?" end
+        say("SKYFLAGS %s animate=%s speed=%s systemTime=%s started=%s", phase, s and read(s, "Animate Time of Day") or "no sky",
+            s and read(s, "Time Speed") or "no sky", s and read(s, "Use System Time") or "no sky", valid(g) and read(g, "StartedGame?") or "no game state")
+    end)
+end
+
+-- Enters the match already in Daylight mode, waiting in the lobby long enough (15 s, over the clock's 10) that a lobby
+-- taken for a stopped sky would show in the log, then as long again in the match.
+local function enterInDaylight(phase)
+    travel(phase, MATCH_MAP, "listen")
+    waitWorld(phase, "SmallMap", 150)
+    settleFor(phase .. " lobby", 15)
+    skyFlags(phase .. "-lobby")
+    touchdown(phase)
+    waitHud(phase, 90)
+    skies(phase)
+    settleFor(phase .. " match", 15)
+    skyFlags(phase .. "-match")
+    step(phase .. ": entry check", function()
+        local st, d, ist = state(), skyDay(), iconState()
+        say("STATE %s-entry %s | sky day=%s minutes=%s | icon %s", phase, stateText(st), tostring(d and d.day), tostring(d and hm(d.minutes)), iconText(ist))
+        local got = minutesOfText(st.text)
+        check(st.drawn and ist.drawn and d ~= nil and got ~= nil and (got == d.minutes or got == d.minutes + 1),
+            "ENTRY %s 15 s into the match the countdown still shows (%s, sky says %s)", phase, tostring(st.text), d and hm(d.minutes) or "?")
+    end)
+    shot(phase .. "-entry") -- the moon, by the shot: a texture's name doesn't say which file it is
+end
+
+-- Core imports a new texture each time an icon's file changes, so a texture's name only says whether the icon was
+-- changed (the same name: not changed), never which icon it is: the shots show that.
+-- The clock has fallen back: another icon than the countdown's, beside HH:MM matching the sky.
+local function onTime()
+    local st, ist = state(), iconState()
+    local h, m = skyHms()
+    return st.drawn and ist.drawn and ist.tex ~= S.countdownTex and st.text ~= nil and st.text:match("^%d%d:%d%d$") ~= nil and lagging(st.text, h, m), st, ist
+end
+
+-- Forces one sky property (host, test only) so there is nothing to count down to, then puts it back. A stopped sky
+-- (hold = true) keeps the countdown for 10 s first; equal dawn and dusk switch at once.
+local function noCountdown(phase, key, forced, hold)
+    step(phase .. ": force", function()
+        local s = sky()
+        if not check(s ~= nil, "SKY %s live sky found", phase) then return end
+        S.saved = s[key]
+        S.countdownTex = iconState().tex
+        local value = forced
+        if value == nil then value = s["Dawn Time"] end
+        s[key] = value
+        S.forcedAt = os.clock()
+        say("FORCE %s %s %s -> %s", phase, key, tostring(S.saved), tostring(value))
+    end)
+    if hold then
+        settleFor(phase .. " short stop", 5)
+        step(phase .. ": held", function()
+            local ist = iconState()
+            check(ist.drawn and ist.tex == S.countdownTex and minutesOfText(state().text) ~= nil, "HOLD %s %.1f s after the stop the countdown's icon is still there (%s)", phase, os.clock() - S.forcedAt, tostring(ist.tex))
+        end)
+    end
+    step(phase .. ": fallback", function()
+        local took
+        return function()
+            if onTime() then took = os.clock() - S.forcedAt end
+            if not took then return false end
+            local _, st, ist = onTime()
+            say("STATE %s %s | icon %s", phase, stateText(st), iconText(ist))
+            local inTime
+            if hold then inTime = took >= 9 and took <= 14 else inTime = took <= 3 end
+            S.fallbackTex = ist.tex
+            check(inTime, "STOPPED %s the time %s and another icon after %.1f s", phase, tostring(st.text), took)
+            return true
+        end, 20, phase .. " the time with another icon"
+    end)
+    shot(phase)
+    step(phase .. ": restore", function()
+        local s = sky()
+        if not check(s ~= nil, "SKY %s live sky found", phase) then return end
+        s[key] = S.saved
+        S.restoredAt = os.clock()
+        say("RESTORE %s %s -> %s", phase, key, tostring(S.saved))
+        return function()
+            local st, d, ist = state(), skyDay(), iconState()
+            local got = minutesOfText(st.text)
+            if not (ist.drawn and ist.tex ~= S.fallbackTex and d and got and math.abs(got - d.minutes) <= 1) then return false end
+            check(os.clock() - S.restoredAt <= 3, "RESUMED %s the countdown %s is back after %.1f s (sky says %s)", phase, tostring(st.text), os.clock() - S.restoredAt, hm(d.minutes))
+            return true
+        end, 10, phase .. " the countdown returns"
     end)
 end
 
@@ -1012,8 +1106,9 @@ local function buildDaylight()
     waitWorld("menu1", "NewMainMenu", 120)
     waitHud("menu1", 60)
     notDrawn("menu1")
-    enterMatch("d1")
-    skies("d1")
+    setMode("menu1", "Daylight")
+    enterInDaylight("d1")
+    setMode("d1", "Time")
     bothModes("d1")
     flipChecks("d1")
     toSky("d1-flip")
@@ -1021,6 +1116,9 @@ local function buildDaylight()
     settleFor("d1-night", 6)
     toSky("d1-later")
     shot("d1-daylight-night-later")
+    noCountdown("d1-stopped-animate", "Animate Time of Day", false, true)
+    noCountdown("d1-stopped-speed", "Time Speed", 0, true)
+    noCountdown("d1-equal-times", "Dusk Time", nil, false)
     setMode("d1", "Time")
     timeModeChecks("d1-back")
 end
@@ -1033,6 +1131,7 @@ local function buildDaylightBunker()
     touchdownRetry("b1", 240)
     skies("b1")
     settleFor("b1-load", 30) -- the level is still streaming in and its LOADING overlay covers the HUD in a shot
+    skyFlags("b1-match")
     timeModeChecks("b1-time")
     shot("b1-time")
     setMode("b1", "Daylight")
@@ -1061,7 +1160,7 @@ local function buildDaylightBunker()
         say("STATE b1-night %s | sky day=%s minutes=%s | icon %s", stateText(st), tostring(d and d.day), tostring(d and hm(d.minutes)), iconText(ist))
         local got = minutesOfText(st.text)
         check(d ~= nil and got ~= nil and (got == d.minutes or got == d.minutes + 1 or got == d.minutes - 1), "COUNTDOWN b1-night text %s is the game time to dawn (sky says %s)", tostring(st.text), d and hm(d.minutes) or "?")
-        check(ist.drawn and ist.tex ~= S.sunTex, "MOON b1-night the icon is not the sun (%s vs %s)", tostring(ist.tex), tostring(S.sunTex))
+        check(ist.drawn and ist.tex ~= S.dayTex and ist.tex ~= S.clockTex, "SUN b1-night the icon is neither the moon nor the clock (%s vs %s)", tostring(ist.tex), tostring(S.dayTex))
     end)
     toSky("b1-night")
     shot("b1-daylight-night")

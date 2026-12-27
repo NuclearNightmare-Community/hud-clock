@@ -31,7 +31,11 @@ end
 local function tod(h, m) return h * 100 + (m + 0.5) * 100 / 60 end -- mid-minute, as a live sky almost always is
 
 local INVALID = { IsValid = function() return false end }
-function FindFirstOf() W.finds = W.finds + 1; return W.sky or INVALID end
+function FindFirstOf(cls)
+    if cls == "BP_FirstPersonGameState_C" then return W.gs or INVALID end
+    W.finds = W.finds + 1
+    return W.sky or INVALID
+end
 function StaticFindObject(p) local o = W.objects[p] return (o and o.alive) and o or INVALID end
 function LoopInGameThreadWithDelay(ms, fn) W.loops[#W.loops + 1] = { ms = ms, fn = fn }; return #W.loops end
 function RegisterLoadMapPostHook(fn) W.loadMapHooks[#W.loadMapHooks + 1] = fn end
@@ -551,7 +555,7 @@ local function withImage(core)
     return I
 end
 
-do -- Daylight by day: sun and the time to dusk; the flip to a moon and the wrap to dawn; the icon is left of the text.
+do -- Daylight by day: moon and the time to dusk; the flip to a sun and the wrap to dawn; the icon is left of the text.
     boot()
     local core = newCore{ mode = "Daylight" }
     local I = withImage(core)
@@ -570,27 +574,31 @@ do -- Daylight by day: sun and the time to dusk; the flip to a moon and the wrap
     tick()
     local textH = next(U.els)
     eq(U.els[textH].text, "3:00", "daylight by day: 3:00 until dusk")
-    eq(I.els[I.h].file, "Icons/sun.png", "daylight by day: the sun")
+    eq(I.els[I.h].file, "Icons/moon.png", "daylight by day: the moon")
     ok(I.els[I.h].visible and U.els[textH].visible, "daylight: text and icon shown")
-    eq(#lines("VISIBLE sun 3:00 %(daylight%)"), 1, "daylight: VISIBLE line")
+    eq(#lines("VISIBLE moon 3:00 %(daylight%)"), 1, "daylight: VISIBLE line")
     W.sky["Time of Day"] = 1799.9
     tick()
     eq(U.els[textH].text, "0:01", "just before dusk: 0:01")
-    eq(I.els[I.h].file, "Icons/sun.png", "just before dusk: still the sun")
+    eq(I.els[I.h].file, "Icons/moon.png", "just before dusk: still the moon")
     W.sky["Time of Day"] = 1800
     tick()
-    eq(I.els[I.h].file, "Icons/moon.png", "at dusk: the moon")
+    eq(I.els[I.h].file, "Icons/sun.png", "at dusk: the sun")
     eq(U.els[textH].text, "12:00", "at dusk: the countdown wraps to the time until dawn")
-    eq(#lines("ICON moon"), 1, "the flip is logged once")
+    eq(#lines("ICON sun %(12:00 until dawn%)"), 1, "the flip is logged once")
     local n = #I.calls
     tick(3)
     eq(#I.calls, n, "no icon call while nothing changes")
+    W.sky["Time of Day"] = 2100
+    tick()
+    eq(U.els[textH].text, "9:00", "by night: 9:00 until dawn")
+    eq(I.els[I.h].file, "Icons/sun.png", "by night: the sun")
     W.sky["Time of Day"] = 0
     tick()
     eq(U.els[textH].text, "6:00", "midnight: 6:00 until dawn")
     W.sky["Time of Day"] = 600
     tick()
-    eq(I.els[I.h].file, "Icons/sun.png", "at dawn: the sun again")
+    eq(I.els[I.h].file, "Icons/moon.png", "at dawn: the moon again")
     eq(U.els[textH].text, "12:00", "at dawn: 12:00 until dusk")
 end
 
@@ -609,7 +617,7 @@ do -- Time mode: the clock icon and the time as before; switching modes with the
     W.watchers[1]("mode", "Daylight")
     tick()
     eq(U.els[textH].text, "7:53", "switched to Daylight with no restart: 10:07 to 18:00 is 7:53")
-    eq(I.els[I.h].file, "Icons/sun.png", "switched: the sun")
+    eq(I.els[I.h].file, "Icons/moon.png", "switched: the moon")
     W.watchers[1]("mode", "Bogus")
     eq(#lines("mode changed to Bogus"), 1, "a bad mode value is refused with one WARN")
     W.watchers[1]("mode", "Time")
@@ -716,12 +724,12 @@ do -- The icon can't be changed: one WARN however often the countdown changes, t
     tick()
     W.sky["Time of Day"] = 1480
     tick()
-    eq(#lines("WARN could not set the sun icon"), 1, "icon set fails: one WARN")
+    eq(#lines("WARN could not set the moon icon"), 1, "icon set fails: one WARN")
     eq(core.ui.els[next(core.ui.els)].text, "3:12", "icon set fails: the text still follows")
     core.ui.image.set = realSet
     W.sky["Time of Day"] = 1470
     tick()
-    eq(I.els[I.h].file, "Icons/sun.png", "icon set works again: the icon is retried and set")
+    eq(I.els[I.h].file, "Icons/moon.png", "icon set works again: the icon is retried and set")
 end
 
 do -- The sky disappears mid-Daylight (map change), then a sky is back: hidden, then shown again.
@@ -770,6 +778,125 @@ do -- An old core without ui.image.file: no icon, the text works in both modes.
     tick()
     eq(core.ui.els[next(core.ui.els)].text, "3:00", "no icon support: the countdown still shows")
     eq(#lines("no icons"), 1, "no icon support: one info line")
+end
+
+-- ---------------------------------------------------------------- a stopped sky (daylight story 5)
+local function newState(started)
+    local path = "/Game/Maps/SmallLoweIsland/SmallMap.SmallMap:PersistentLevel.BP_FirstPersonGameState_C_0"
+    local g = { ["StartedGame?"] = started }
+    function g:IsValid() return true end
+    function g:GetFullName() return "BP_FirstPersonGameState_C " .. path end
+    W.objects[path] = setmetatable(g, { __index = { alive = true } })
+    return g
+end
+-- A Daylight clock by day (3:00 to dusk), animated at speed 1, in a started match (or not).
+local function stoppedWorld(started)
+    boot()
+    local core = newCore{ mode = "Daylight" }
+    local I = withImage(core)
+    connect(core)
+    W.sky = daySky(1500, 600, 1800)
+    W.sky["Animate Time of Day"], W.sky["Time Speed"], W.sky["Use System Time"] = true, 1.0, false
+    W.gs = newState(started)
+    tick()
+    local textH = next(core.ui.els)
+    return { I = I, core = core, shown = function() return core.ui.els[textH].text .. " " .. I.els[I.h].file end }
+end
+local DAY, TIME = "3:00 Icons/moon.png", "15:00 Icons/clock.png"
+local STOPPED = "WARN daylight stopped .*; showing the time instead$"
+
+for _, c in ipairs{ { "animate off", "Animate Time of Day", false, "'Animate Time of Day' is false", true },
+                    { "speed 0", "Time Speed", 0, "'Time Speed' is 0", 1.0 } } do
+    local name, key, value, why, moving = c[1], c[2], c[3], c[4], c[5]
+    local w = stoppedWorld(true)
+    eq(w.shown(), DAY, name .. ": moving sky, the countdown")
+    W.sky[key] = value
+    tick(39)
+    eq(w.shown(), DAY, name .. ": under 10 s stays Daylight")
+    eq(#lines(STOPPED), 0, name .. ": under 10 s no line")
+    tick()
+    eq(w.shown(), TIME, name .. ": held 10 s: HH:MM with the clock icon")
+    tick(100)
+    eq(w.shown(), TIME, name .. ": stays on the time while stopped")
+    eq(#lines("^%[HudClock%] WARN daylight stopped %(" .. why:gsub("%p", "%%%0") .. "%); showing the time instead$"), 1, name .. ": one WARN naming why")
+    W.sky[key] = moving
+    tick()
+    eq(w.shown(), DAY, name .. ": moving again: Daylight returns at once")
+    W.sky[key] = value
+    tick(39)
+    eq(w.shown(), DAY, name .. ": the count starts over after it moved")
+    tick()
+    eq(w.shown(), TIME, name .. ": stopped again for 10 s: the time")
+    eq(#lines(STOPPED), 1, name .. ": still one WARN")
+end
+
+do -- A short stop, then moving, then another short stop: the two don't add up.
+    local w = stoppedWorld(true)
+    for _ = 1, 3 do
+        W.sky["Animate Time of Day"] = false
+        tick(30)
+        W.sky["Animate Time of Day"] = true
+        tick()
+    end
+    eq(w.shown(), DAY, "short stops don't add up")
+    eq(#lines(STOPPED), 0, "short stops: no line")
+end
+
+do -- The lobby (and the menu): the sky isn't animated and the match hasn't started.
+    local w = stoppedWorld(false)
+    W.sky["Animate Time of Day"] = false
+    tick(200)
+    eq(w.shown(), DAY, "lobby: stays Daylight")
+    eq(#lines("WARN"), 0, "lobby: no line")
+    W.gs["StartedGame?"] = true
+    tick(39)
+    eq(w.shown(), DAY, "match just started, sky not yet: still Daylight")
+    W.sky["Animate Time of Day"] = true
+    tick(100)
+    eq(#lines("WARN"), 0, "the sky starts within 10 s: no line")
+end
+
+do -- Not stopped: system time, an unreadable or odd flag, no game state.
+    for _, c in ipairs{ { "Use System Time", true }, { "Use System Time", nil }, { "Time Speed", "0" }, { "Animate Time of Day", nil } } do
+        local w = stoppedWorld(true)
+        W.sky["Animate Time of Day"] = false
+        W.sky[c[1]] = c[2]
+        tick(100)
+        eq(w.shown(), DAY, "not stopped: " .. c[1] .. " = " .. tostring(c[2]))
+        eq(#lines("WARN"), 0, "not stopped: no line (" .. c[1] .. " = " .. tostring(c[2]) .. ")")
+    end
+    local w = stoppedWorld(true)
+    W.sky["Animate Time of Day"] = false
+    W.gs = nil
+    for k in pairs(W.objects) do if k:find("GameState") then W.objects[k] = nil end end
+    W.loadMapHooks[1]() -- forget the remembered game state
+    tick(100)
+    eq(w.shown(), DAY, "not stopped: no game state")
+    eq(#lines("WARN"), 0, "no game state: no line")
+end
+
+do -- A map change and a mode change start the 10 s again.
+    local w = stoppedWorld(true)
+    W.sky["Animate Time of Day"] = false
+    tick(30)
+    W.loadMapHooks[1]()
+    tick(39)
+    eq(w.shown(), DAY, "map change restarts the count")
+    W.watchers[1]("mode", "Time")
+    tick()
+    W.watchers[1]("mode", "Daylight")
+    tick(39)
+    eq(w.shown(), DAY, "mode change restarts the count")
+    tick()
+    eq(w.shown(), TIME, "then 10 s: the time")
+end
+
+do -- Equal dawn and dusk: the time and the clock icon at once, one WARN, in a moving sky.
+    local w = stoppedWorld(true)
+    W.sky["Dusk Time"] = 600
+    tick(3)
+    eq(w.shown(), TIME, "dawn == dusk: HH:MM with the clock icon")
+    eq(#lines("WARN daylight unusable"), 1, "dawn == dusk: one WARN")
 end
 
 loadfile = realLoadfile

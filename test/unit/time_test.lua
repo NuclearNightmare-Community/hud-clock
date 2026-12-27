@@ -35,7 +35,12 @@ local function newSky(path, tod)
 end
 local INVALID = { IsValid = function() return false end }
 local firstSky -- what FindFirstOf("Ultra_Dynamic_Sky_C") returns
+local firstState -- what FindFirstOf("BP_FirstPersonGameState_C") returns
 function FindFirstOf(cls)
+    if cls == "BP_FirstPersonGameState_C" then
+        calls.state = (calls.state or 0) + 1
+        return firstState or INVALID
+    end
     calls.find = calls.find + 1
     assert(cls == "Ultra_Dynamic_Sky_C", cls)
     return firstSky or INVALID
@@ -272,6 +277,62 @@ do
     firstSky = cdo
     h, m = time.read()
     ok(h == nil and m == "no sky", "read: CDO ignored", tostring(m))
+end
+
+-- ---------------------------------------------------------------- readStopped (daylight story 5)
+do
+    time.forget()
+    local sky = newSky("/Game/Maps/A.A:PersistentLevel.Ultra_Dynamic_Sky_C_0", 1000)
+    sky["Animate Time of Day"], sky["Time Speed"], sky["Use System Time"] = true, 1.0, false
+    local state = { alive = true, ["StartedGame?"] = true }
+    function state:IsValid() return self.alive end
+    function state:GetFullName() return "BP_FirstPersonGameState_C /Game/Maps/A.A:PersistentLevel.BP_FirstPersonGameState_C_0" end
+    objects["/Game/Maps/A.A:PersistentLevel.BP_FirstPersonGameState_C_0"] = state
+    firstSky, firstState, calls.state = sky, state, 0
+
+    eq(time.readStopped(), nil, "readStopped: a moving sky is not stopped")
+    eq(calls.state, 0, "readStopped: no game state lookup while the sky moves")
+    sky["Animate Time of Day"] = false
+    eq(time.readStopped(), "'Animate Time of Day' is false", "readStopped: animate off in a started match")
+    time.readStopped()
+    eq(calls.state, 1, "readStopped: the game state is found once, then by path")
+    state["StartedGame?"] = false
+    eq(time.readStopped(), nil, "readStopped: lobby (not started) is not stopped")
+    state["StartedGame?"] = 1
+    eq(time.readStopped(), nil, "readStopped: a started flag of another type is not stopped")
+    state["StartedGame?"] = nil
+    eq(time.readStopped(), nil, "readStopped: a missing started flag is not stopped")
+    state["StartedGame?"] = true
+    sky["Animate Time of Day"], sky["Time Speed"] = true, 0
+    eq(time.readStopped(), "'Time Speed' is 0", "readStopped: speed 0")
+    sky["Use System Time"] = true
+    eq(time.readStopped(), nil, "readStopped: system time")
+    sky["Use System Time"] = nil
+    eq(time.readStopped(), nil, "readStopped: an unreadable flag")
+    sky["Use System Time"] = false
+    state.alive = false; firstState = nil
+    eq(time.readStopped(), nil, "readStopped: no game state")
+    state.alive = true; firstState = state
+    local bad = setmetatable({}, { __index = function(_, k)
+        if k == "IsValid" then return function() return true end end
+        if k == "GetFullName" then return function() return "X /Game/Maps/A.A:PersistentLevel.Bad_0" end end
+        error("boom")
+    end })
+    time.forget(); firstSky = bad
+    eq(time.readStopped(), nil, "readStopped: a read that throws is not stopped, nothing raises")
+    time.forget(); firstSky = sky
+    local f = calls.state
+    time.readStopped()
+    eq(calls.state, f + 1, "forget: the game state is looked up again")
+
+    -- With core's weak handles the game state is kept as a handle, freed on forget.
+    local live, freed = {}, 0
+    time.useHandles(function(o) live[#live + 1] = o; return #live end, function(h) return live[h] end, function(h) live[h] = nil; freed = freed + 1 end)
+    time.forget(); freed = 0
+    time.readStopped(); time.readStopped()
+    eq(#live, 2, "handles: one for the sky, one for the game state")
+    time.forget()
+    eq(freed, 2, "handles: both freed on forget")
 end
 
 -- hmFromTod is the decompiled formula: compare with it over a dense sweep of Time of Day.
