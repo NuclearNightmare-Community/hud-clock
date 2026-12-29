@@ -122,13 +122,16 @@ local MIN_SPAN = 10   -- seconds of samples before a rate is offered
 local SETTLE = 2      -- seconds ignored after a restart (the sky caches its rate up to 1.5 s)
 local MAX_GAP = 2     -- seconds between two samples before the window restarts
 local STUCK = 2       -- seconds of an unchanged Time of Day before the sky counts as not advancing
-local BACK = 1        -- units Time of Day may step back (a client's replication snap) without a restart
+-- Time of Day may step back (a client's replication snap) this far without a restart: what the computed rate covers in
+-- BACK_SECONDS, since the snap grows with the sky's speed, and at least BACK units (also without a computed rate).
+local BACK = 1
+local BACK_SECONDS = 1
 
 -- tracker:sample(now, tod, day, computed) -> measured | nil, stuck, first
 --   now: a monotonic clock in seconds; tod: Time of Day; day: which half; computed: the rate from the settings or nil.
 --   measured: units a second over the window, once it spans MIN_SPAN; stuck: Time of Day hasn't changed for STUCK
 --   seconds; first: true the first time this window offers a rate.
--- The window restarts on a backward step over BACK, a forward jump, a day/night change, a change of the computed rate,
+-- The window restarts on a backward step over max(BACK, computed rate x BACK_SECONDS), a forward jump, a day/night change, a change of the computed rate,
 -- a gap in the samples, and while stuck. tracker:reset() forgets everything (a new map, another mode, a stopped sky).
 local Tracker = {}
 Tracker.__index = Tracker
@@ -160,7 +163,7 @@ function Tracker:sample(now, tod, day, computed)
         -- A jump: more than 3 times what the settings, or the step before, would move it (the step before so that a
         -- sky far faster than its settings is still measured, one sample later).
         local expected = math.max(computed or 0, self.speed or 0) * dt
-        if dt > MAX_GAP or day ~= self.day or computed ~= self.computed or step < -BACK or step > 3 * expected + 1 then
+        if dt > MAX_GAP or day ~= self.day or computed ~= self.computed or step < -math.max(BACK, (computed or 0) * BACK_SECONDS) or step > 3 * expected + 1 then
             self:restart(now)
         end
         if dt > 0 then self.speed = math.max(step, 0) / dt end

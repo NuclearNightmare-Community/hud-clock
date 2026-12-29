@@ -200,6 +200,12 @@ do -- M9: each restart
     s = fresh(); s.tod = s.tod - 0.9
     near(run(s, 0.25), (36 - 0.9) / 18, "a step back under 1 unit (client snap) keeps the window")
 end
+do -- a client's snap grows with the sky's speed: 1.5 units at 3 units a second keeps the window
+    local s = sky(3)
+    near(run(s, 20), 3, "tracker: measured at Fast before the snap")
+    s.tod = s.tod - 1.5 - 0.75 -- the next sample lands 1.5 units behind this one
+    near(run(s, 0.25), (54 - 1.5 - 0.75) / 18, "a 1.5 unit step back at 3 units a second keeps the window")
+end
 do -- the sky faster than its settings: still measured (one sample later)
     local s = sky(20); s.computed = 2
     near(run(s, 20), 20, "tracker: a rate far above the settings' is measured")
