@@ -63,7 +63,7 @@ $script:ClockPairScenarios = @{
         AfterJoin = {
             Save-ShotAt -Seconds 60 -Name 'clock' -Expect 'B in the match with the clock (HH:MM) in the HUD''s top-right corner'
         }
-        PlaySec = 360; LobbyMinutes = 1
+        PlaySec = 360; LobbyMinutes = 2 # 1 minute raced a slow join: B came in after the start, as a spectator without a HUD
         Check = {
             if ($result -and -not $result.Joined) { return [ordered]@{ Verdict = 'FAIL'; Note = "not judged: B never joined (pair outcome: $($result.Outcome))" } }
             if (-not ($vmLogPath -and (Test-Path $vmLogPath))) { return [ordered]@{ Verdict = 'FAIL'; Note = "no VM log ($vmLogPath)" } }
