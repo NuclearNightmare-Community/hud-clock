@@ -11,7 +11,8 @@
   +1 minute, none of 3 or more, none backwards; for pair-client (story 5, B's log from a pair run,
   test/pair/hud-clock-scenarios.ps1) the client's text steps from the PAIRSUM line: none backwards, none of 3 or more,
   at least 90% +1, with the sky's own steps back reported. For daylight and pair-client also every RATE line's measured
-  rate within 5% of the computed one (daylight story 2).
+  rate within 5% of the computed one (daylight story 2). shadow (ticket 3, VM only) checks the driver's lines: the drawn
+  shadow on the text and icon, and the six with/without screenshots taken.
   Exit code 1 when any check fails; otherwise prints "All checks passed."
   Scenarios: match, step5, rebuild, no-core, old-core, measure, cost, speed (run.ps1 drives them), pair-client (B's log
   from a pair run, test/pair/hud-clock-scenarios.ps1), and hand (a log from the
@@ -29,7 +30,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'hand', 'unit', 'speed', 'pair-client', 'daylight', 'daylight-bunker')]
+    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'hand', 'unit', 'speed', 'pair-client', 'daylight', 'daylight-bunker', 'shadow')]
     [string] $Scenario = 'match',
     [ValidateSet('host', 'vm')] [string] $Target = 'host'
 )
@@ -187,6 +188,15 @@ $expect = @{
         "\[$D\] OK SETFOR b1 mode=Daylight ", "\[$D\] OK COUNTDOWN b1-day ", "\[$D\] OK MOON b1-day ", "\[$D\] OK COUNTDOWN b1-night ", "\[$D\] OK SUN b1-night "
         "\[$D\] SHOT b1-time", "\[$D\] SHOT b1-daylight", "\[$D\] SHOT b1-daylight-night"
         "!\[$C\] WARN (?!hud slow tick )"
+    )
+    # Ticket 3: the Nightmare shadow on the text and icon, then each scene shot with it and with it taken off (the look
+    # is judged by hand, contact sheet).
+    'shadow' = $driven + @(
+        "\[$D\] OK ONE match1 exactly one", "\[$D\] OK MATCHES match1 "
+        "#1|\[$D\] OK SHADOW match1 text:", "#1|\[$D\] OK SHADOW match1 icon:"
+        "#3|\[$D\] OK WITHOUT ", "#3|\[$D\] OK RESTORED "
+        "\[$D\] SHOT sky-with", "\[$D\] SHOT sky-without", "\[$D\] SHOT overcast-with", "\[$D\] SHOT overcast-without"
+        "\[$D\] SHOT snow-with", "\[$D\] SHOT snow-without"
     )
     'hand' = $running
     # Diagnostic: what each engine call of a clock read costs (COST lines); only that the probe ran.

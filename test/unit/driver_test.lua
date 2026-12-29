@@ -24,7 +24,7 @@ ModRef = { SetSharedVariable = function(_, k, v) shared[k] = v end, GetSharedVar
 
 local scenarioFile = DIR .. "/scenario.txt"
 package.preload["nucleus.client"] = function() return { connect = function() end } end
-for _, sc in ipairs({ "match", "step5", "rebuild", "no-core", "old-core", "measure", "cost", "speed", "pair-client", "daylight", "daylight-bunker" }) do
+for _, sc in ipairs({ "match", "step5", "rebuild", "no-core", "old-core", "measure", "cost", "speed", "pair-client", "daylight", "daylight-bunker", "shadow" }) do
     printed, loops = {}, {}
     local f = assert(io.open(scenarioFile, "w")); f:write(sc); f:close()
     local okL, err = pcall(dofile, MAIN)
