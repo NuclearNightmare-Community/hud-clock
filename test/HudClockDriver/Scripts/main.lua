@@ -1306,6 +1306,8 @@ end
 -- (alpha 0.85, a brush to draw on the icon), then three scenes behind the top-right corner (bright sky, white overcast,
 -- snow on the ground), each shot twice without moving the camera: "-with" as the mod draws it, "-without" with the two
 -- widgets' shadow alpha set to 0 (the widgets as they were before the change), then restored. The sky's time is frozen.
+-- The shots are taken after the parachute has landed (the game keeps turning the camera before that), in a 1280x800
+-- window (the VM's default window draws the 1-unit shadow under half a pixel wide).
 local SHADOW_A = 0.85
 local function shadowAlphas()
     local w, i = clockWidgets(), iconWidget()
@@ -1339,6 +1341,12 @@ local function drawnShadow(phase)
 end
 
 local function withAndWithout(scene)
+    step(scene .. ": clock on screen", function()
+        local st = state()
+        local ok, pitch, yaw = pcall(function() local r = pc().PlayerCameraManager:GetCameraRotation() return r.Pitch, r.Yaw end)
+        check(st.drawn and iconState().drawn, "DRAWN %s the clock and icon are on the HUD (%s); camera pitch %.0f yaw %.0f",
+            scene, stateText(st), ok and pitch or -999, ok and yaw or -999)
+    end)
     shot(scene .. "-with")
     step(scene .. ": shadow off", function()
         local set = setShadows(0)
@@ -1382,64 +1390,95 @@ local function pawn()
     return okP and valid(w) and w or nil
 end
 
+-- Waits until the parachute has landed: the pawn walking and at one height for 5 s, with the clock on the HUD, and far
+-- below where the match began (it walks inside the plane before the jump).
+local function landed()
+    step("shadow: landed", function()
+        local z, since, top
+        return function()
+            local w = pawn()
+            if not w then return false end
+            local ok, mode, at = pcall(function() return tonumber(w.CharacterMovement.MovementMode), w:K2_GetActorLocation().Z end)
+            if ok then top = math.max(top or at, at) end
+            if not (ok and mode == 1 and top - at > 10000 and state().drawn) then z = nil return false end
+            if not z or math.abs(at - z) > 20 then z, since = at, os.clock() return false end
+            if os.clock() - since < 5 then return false end
+            say("LANDED at Z %.0f", at)
+            return true
+        end, 240, "the parachute lands"
+    end)
+end
+
+local function turn(pitch, yaw) return pcall(function() pc():SetControlRotation({ Pitch = pitch, Yaw = yaw, Roll = 0 }) end) end
+
+-- Turns the camera so the sun is behind the clock: the clock's place on the screen is known (top-right, GAP from both
+-- edges), so search for the pitch and yaw that project the sun's direction there.
+local function aimSunAtClock()
+    step("sky: aim", function()
+        local ok, err = pcall(function()
+            local r = sky().Sun:K2_GetComponentRotation()
+            local sunPitch, sunYaw = math.rad(-r.Pitch), math.rad(r.Yaw + 180)
+            local w, hud = select(2, state())
+            local ds = w:GetDesiredSize()
+            local world = hud:GetWorld()
+            local vp, scale = WLL():GetViewportSize(world), WLL():GetViewportScale(world)
+            local cw, ch = vp.X / scale, vp.Y / scale
+            local half = math.tan(math.rad(pc().PlayerCameraManager:GetFOVAngle()) / 2)
+            local wantX = ((cw - GAP - ds.X / 2) / cw * 2 - 1) * half
+            local wantY = (1 - (GAP + ds.Y / 2) / ch * 2) * half * ch / cw
+            local s1, s2, s3 = math.cos(sunPitch) * math.cos(sunYaw), math.cos(sunPitch) * math.sin(sunYaw), math.sin(sunPitch)
+            local best, bp, by = math.huge, 0, 0
+            for p = -20, 80 do
+                for dy = -150, 0 do
+                    local pr, yr = math.rad(p), sunYaw + math.rad(dy)
+                    local f = s1 * math.cos(pr) * math.cos(yr) + s2 * math.cos(pr) * math.sin(yr) + s3 * math.sin(pr)
+                    if f > 0.3 then
+                        local x = (-s1 * math.sin(yr) + s2 * math.cos(yr)) / f
+                        local y = (-s1 * math.sin(pr) * math.cos(yr) - s2 * math.sin(pr) * math.sin(yr) + s3 * math.cos(pr)) / f
+                        local e = (x - wantX) ^ 2 + (y - wantY) ^ 2
+                        if e < best then best, bp, by = e, p, math.deg(yr) end
+                    end
+                end
+            end
+            turn(bp, by)
+            say("AIM sky: sun pitch %.0f yaw %.0f, camera pitch %.0f yaw %.0f, fov %.0f (error %.3f)", math.deg(sunPitch), math.deg(sunYaw), bp, by,
+                pc().PlayerCameraManager:GetFOVAngle(), math.sqrt(best))
+            assert(best < 0.01, "no camera angle puts the sun behind the clock")
+        end)
+        check(ok, "AIM sky the sun is behind the clock (%s)", ok and "ok" or tostring(err))
+    end)
+end
+
 local function buildShadow()
     waitWorld("menu1", "NewMainMenu", 120)
     waitHud("menu1", 60)
     enterMatch("match1")
-    weather("sky", 1000.0, 0.0, 0.0, 1.0)
+    weather("sky", 900.0, 0.0, 0.0, 1.0)
     settleFor("match1 time", 2) -- the clock reads the frozen time at its next tick
     clockShown("match1")
     step("match1: icon drawn", function() return function() return iconState().drawn end, 15, "the icon is drawn" end)
     drawnShadow("match1")
-    -- The match starts in the air under the plane: the pawn goes flying well above it, clear of the parachute.
-    step("shadow: outside", function()
-        local w = pawn()
-        if not check(w ~= nil, "SHADOWOUT the local pawn found") then return end
+    landed()
+    step("shadow: window", function()
         local ok, err = pcall(function()
-            w:K2_DetachFromActor(1, 1, 1)
-            w.CharacterMovement:SetMovementMode(5, 0) -- flying: it stays where it is put
-            local at = w:K2_GetActorLocation()
-            w:K2_TeleportTo({ X = at.X, Y = at.Y, Z = at.Z + 6000 }, { Pitch = 0, Yaw = 0, Roll = 0 })
-            w.CharacterMovement:StopMovementImmediately()
+            StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):ExecuteConsoleCommand(pc():GetWorld(), "r.SetRes 1280x800wf", pc())
         end)
-        check(ok, "SHADOWOUT the pawn is 60 m above, flying (%s)", ok and "ok" or tostring(err))
+        check(ok, "WINDOW 1280x800 (%s)", ok and "ok" or tostring(err))
     end)
-    -- A new match can show the game's "preparing shaders" overlay: wait it out.
-    settleFor("shadow shaders", 15)
-    -- (a) bright sky: the sun a little right of the view's centre and above it, so its glow is behind the corner.
-    step("sky: aim", function()
-        local ok, err = pcall(function()
-            local r = sky().Sun:K2_GetComponentRotation()
-            local sunPitch, sunYaw = -r.Pitch, r.Yaw + 180
-            local pitch = math.max(20, math.min(45, sunPitch - 10))
-            pc():SetControlRotation({ Pitch = pitch, Yaw = sunYaw - 35, Roll = 0 })
-            say("AIM sky: sun pitch %.0f yaw %.0f, camera pitch %.0f", sunPitch, sunYaw, pitch)
-        end)
-        check(ok, "AIM sky camera turned toward the sun (%s)", ok and "ok" or tostring(err))
-    end)
-    settleFor("sky", 10)
+    -- A new match shows the objective banner and maybe the "preparing shaders" overlay: wait them out.
+    settleFor("shadow window", 20)
+    -- (a) bright sky: the sun itself behind the clock.
+    aimSunAtClock()
+    settleFor("sky", 8)
     withAndWithout("sky")
-    -- (b) white overcast
-    weather("overcast", 1200.0, 10.0, 3.0, 1.0)
-    step("overcast: aim", function() pcall(function() pc():SetControlRotation({ Pitch = 30, Yaw = 90, Roll = 0 }) end) end)
-    settleFor("overcast", 15)
+    -- (b) white overcast: full cloud and thick fog
+    weather("overcast", 1200.0, 10.0, 8.0, 1.0)
+    step("overcast: aim", function() turn(25, 90) end)
+    settleFor("overcast", 20)
     withAndWithout("overcast")
-    -- (c) snow: sweep the pawn down until it hits the ground, go 20 m up and look down, so the ground fills the frame.
+    -- (c) snow: look down from where it stands, so the snow on the ground fills the frame.
     weather("snow", 1200.0, 0.0, 0.0, 1.0)
-    step("snow: down to the ground", function()
-        local w = pawn()
-        if not check(w ~= nil, "SNOWDOWN the local pawn found") then return end
-        local ok, err = pcall(function()
-            local at = w:K2_GetActorLocation()
-            w:K2_SetActorLocation({ X = at.X, Y = at.Y, Z = at.Z - 1000000 }, true, {}, false)
-            local low = w:K2_GetActorLocation()
-            w:K2_TeleportTo({ X = low.X, Y = low.Y, Z = low.Z + 2000 }, { Pitch = 0, Yaw = 90, Roll = 0 })
-            w.CharacterMovement:StopMovementImmediately()
-            pc():SetControlRotation({ Pitch = -40, Yaw = 90, Roll = 0 })
-            say("SNOWDOWN from Z %.0f, hit at %.0f, camera at %.0f", at.Z, low.Z, low.Z + 2000)
-        end)
-        check(ok, "SNOWDOWN the camera is 20 m above the ground, looking down (%s)", ok and "ok" or tostring(err))
-    end)
+    step("snow: aim", function() check(turn(-50, 90), "AIM snow the camera looks down") end)
     settleFor("snow", 15)
     withAndWithout("snow")
 end

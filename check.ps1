@@ -194,7 +194,7 @@ $expect = @{
     'shadow' = $driven + @(
         "\[$D\] OK ONE match1 exactly one", "\[$D\] OK MATCHES match1 "
         "#1|\[$D\] OK SHADOW match1 text:", "#1|\[$D\] OK SHADOW match1 icon:"
-        "#3|\[$D\] OK WITHOUT ", "#3|\[$D\] OK RESTORED "
+        "#3|\[$D\] OK DRAWN ", "#3|\[$D\] OK WITHOUT ", "#3|\[$D\] OK RESTORED "
         "\[$D\] SHOT sky-with", "\[$D\] SHOT sky-without", "\[$D\] SHOT overcast-with", "\[$D\] SHOT overcast-without"
         "\[$D\] SHOT snow-with", "\[$D\] SHOT snow-without"
     )

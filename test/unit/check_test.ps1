@@ -143,7 +143,7 @@ Expect ($oldCore -replace 'needs \(>=0\.58\.0\)', 'needs (>=0.1.0)') 'old-core' 
 $shadow = (Start-Log) + (Running 1 'shadow') + @((L 'HudClockDriver' 'OK ONE match1 exactly one clock widget (found 1)'), (L 'HudClockDriver' 'OK MATCHES match1 (...)'),
     (L 'HudClockDriver' 'OK SHADOW match1 text: shadow alpha 0.85'), (L 'HudClockDriver' 'OK SHADOW match1 icon: shadow alpha 0.85'))
 foreach ($s in 'sky', 'overcast', 'snow') {
-    $shadow += @((L 'HudClockDriver' "SHOT $s-with"), (L 'HudClockDriver' "OK WITHOUT $s (...)"), (L 'HudClockDriver' "SHOT $s-without"), (L 'HudClockDriver' "OK RESTORED $s (...)"))
+    $shadow += @((L 'HudClockDriver' "OK DRAWN $s (...)"), (L 'HudClockDriver' "SHOT $s-with"), (L 'HudClockDriver' "OK WITHOUT $s (...)"), (L 'HudClockDriver' "SHOT $s-without"), (L 'HudClockDriver' "OK RESTORED $s (...)"))
 }
 $shadow += End-Log
 Expect $shadow 'shadow' 0 'shadow: passes' 'All checks passed' 'vm'

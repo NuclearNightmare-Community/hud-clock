@@ -40,7 +40,7 @@ param(
     [switch] $AllowOtherDrivers # run even when another runner's test mod is enabled in the copy (tools/run-guard)
 )
 $ErrorActionPreference = 'Stop'
-$hostTimeout = switch ($Scenario) { 'match' { 720 } 'measure' { 1200 } 'daylight' { 960 } 'shadow' { 600 } 'daylight-bunker' { 600 } default { 480 } }
+$hostTimeout = switch ($Scenario) { 'match' { 720 } 'measure' { 1200 } 'daylight' { 960 } 'shadow' { 720 } 'daylight-bunker' { 600 } default { 480 } }
 if (($Scenario -like 'daylight*' -or $Scenario -eq 'shadow') -and $Target -ne 'vm') { Write-Host "refused: $Scenario takes screenshots through the VM runner (and daylight-bunker installs Bunker_P.pak): run it with -Target vm."; exit 1 }
 if ($TimeoutSec -le 0 -and $Target -eq 'host') { $TimeoutSec = $hostTimeout }
 $CoreName = 'Nucleus'
