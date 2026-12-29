@@ -151,11 +151,11 @@ do -- Core not installed: exactly one [HudClock] line, the bootstrap's own; noth
     eq(#W.loops, 0, "no core: no loop")
 end
 
-do -- Core installed: connect{ mod = "HudClock", need = ">=0.9.0" }, and nothing logged before it answers.
+do -- Core installed: connect{ mod = "HudClock", need = ">=0.58.0" }, and nothing logged before it answers.
     boot()
     eq(#W.connects, 1, "connect called once")
     local c = W.connects[1]
-    ok(c.mod == "HudClock" and c.need == ">=0.9.0", "connect{ mod = 'HudClock', need = '>=0.9.0' } (core.settings)", tostring(c.mod) .. " " .. tostring(c.need))
+    ok(c.mod == "HudClock" and c.need == ">=0.58.0", "connect{ mod = 'HudClock', need = '>=0.58.0' } (style.shadow)", tostring(c.mod) .. " " .. tostring(c.need))
     ok(type(c.onReady) == "function" and type(c.onFail) == "function", "connect gets onReady and onFail")
     eq(#W.printed, 0, "nothing printed during main.lua")
     -- onFail: connect has already logged its one line; the clock adds nothing (CAP-3).
@@ -222,6 +222,7 @@ do
     local spec = U.calls[1][2]
     ok(spec.id == "clock.time" and spec.text == "" and spec.place.host == "hud" and spec.place.corner == "top-right"
         and spec.place.absolute == nil and spec.place.offset == nil, "create{ id = 'clock.time', text = '', place = { host = 'hud', corner = 'top-right' } }")
+    ok(spec.style and spec.style.shadow == true, "text alone in the corner: created with the shadow style")
     ok(U.calls[2][1] == "setVisible" and U.calls[2][2] == false, "then setVisible(el, false)")
     eq(#U.calls, 2, "nothing else before the first tick")
     eq(#W.loops, 1, "one loop")
@@ -570,6 +571,8 @@ do -- Daylight by day: moon and the time to dusk; the flip to a sun and the wrap
     local tspec = U.calls[1][2]
     ok(tspec.id == "clock.time" and tspec.place.panel == I.panels[1].h and tspec.place.corner == nil, "text: created in the panel, after the icon")
     ok(I.calls[2][1] == "setVisible" and I.calls[2][2] == false, "icon: created hidden")
+    ok(c.style and c.style.shadow == true, "icon: created with the shadow style")
+    ok(tspec.style and tspec.style.shadow == true, "text in the panel: created with the shadow style")
     W.sky = daySky(1500, 600, 1800)
     tick()
     local textH = next(U.els)

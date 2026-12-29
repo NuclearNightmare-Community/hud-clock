@@ -33,15 +33,15 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'speed', 'daylight', 'daylight-bunker')]
+    [ValidateSet('match', 'step5', 'rebuild', 'no-core', 'old-core', 'measure', 'cost', 'speed', 'daylight', 'daylight-bunker', 'shadow')]
     [string] $Scenario = 'match',
     [int] $TimeoutSec = 0, # 0: per scenario (match 720, measure 1200, others 480); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
     [switch] $AllowOtherDrivers # run even when another runner's test mod is enabled in the copy (tools/run-guard)
 )
 $ErrorActionPreference = 'Stop'
-$hostTimeout = switch ($Scenario) { 'match' { 720 } 'measure' { 1200 } 'daylight' { 960 } 'daylight-bunker' { 600 } default { 480 } }
-if ($Scenario -like 'daylight*' -and $Target -ne 'vm') { Write-Host "refused: $Scenario takes screenshots through the VM runner (and daylight-bunker installs Bunker_P.pak): run it with -Target vm."; exit 1 }
+$hostTimeout = switch ($Scenario) { 'match' { 720 } 'measure' { 1200 } 'daylight' { 960 } 'shadow' { 720 } 'daylight-bunker' { 600 } default { 480 } }
+if (($Scenario -like 'daylight*' -or $Scenario -eq 'shadow') -and $Target -ne 'vm') { Write-Host "refused: $Scenario takes screenshots through the VM runner (and daylight-bunker installs Bunker_P.pak): run it with -Target vm."; exit 1 }
 if ($TimeoutSec -le 0 -and $Target -eq 'host') { $TimeoutSec = $hostTimeout }
 $CoreName = 'Nucleus'
 $here     = $PSScriptRoot
@@ -167,7 +167,7 @@ if ($Target -eq 'vm') {
     # A refusal of the guard (the VM copy's mods.txt, in the stage) ends the run before anything is installed there.
     try {
         $baseArgs = if ($Scenario -eq 'daylight-bunker') { @{ BasePaks = @('Bunker_P.pak') } } else { @{} }
-        $shotArgs = if ($Scenario -like 'daylight*') { @{ ShotDir = $outDir; ShotPrefix = "$Scenario-" } } else { @{} }
+        $shotArgs = if ($Scenario -like 'daylight*' -or $Scenario -eq 'shadow') { @{ ShotDir = $outDir; ShotPrefix = "$Scenario-" } } else { @{} }
         $run = Invoke-NNBSpRun -Instance $inst -TestMod $driver -Mods $CoreName, $driver, $name -Paks "$CoreName.pak" @baseArgs @shotArgs `
             -EndPattern "\[$driver\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -Prepare {
                 param($stage)

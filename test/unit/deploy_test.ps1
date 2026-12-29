@@ -103,7 +103,7 @@ Ok ((ConvertTo-DevLua -Profile) -match '(?m)^return \{ profile = true \}$') 'dev
 Eq $m.settings.updateEvery.label 'Update Every N Game Minutes' 'mod.json: the setting has its label'
 Eq $m.settings.updateEvery.changeable 'anytime' 'mod.json: changeable anytime'
 Ok ($m.id -eq 'nuclearnightmare-community.hud-clock' -and $m.name -eq 'HudClock' -and $m.version -cmatch '^\d+\.\d+\.\d+$' -and $m.displayName -eq 'HUD Clock' -and $m.scope -eq 'client') 'mod.json: id, name, version, scope'
-Ok ($m.dependsOn[0].id -eq 'nuclearnightmare-community.nucleus' -and $m.dependsOn[0].version -eq '>=0.9.0') 'mod.json: dependsOn nuclearnightmare-community.nucleus >=0.9.0 (a minimum, core story 18; core.settings)'
+Ok ($m.dependsOn[0].id -eq 'nuclearnightmare-community.nucleus' -and $m.dependsOn[0].version -eq '>=0.58.0') 'mod.json: dependsOn nuclearnightmare-community.nucleus >=0.58.0 (a minimum, core story 18; style.shadow)'
 Ok ($m.ue4ss -eq 'v3.0.1-1181-g83330635' -and $m.game.version -cmatch '^V\d+(\.\d+)*$' -and $m.game.build -cmatch '^\d+$') 'mod.json: ue4ss and game build'
 # The runtime need comes from the generated Scripts/need.lua (release scripts story 2), not a literal in main.lua.
 $mainLua = Get-Content (Join-Path $repo 'Scripts\main.lua') -Raw
@@ -221,18 +221,18 @@ try {
     [IO.File]::WriteAllText($modsTxt, $coreTxt)
     Set-Core '0.1.0'
     $d = Deploy @()
-    Ok ($d.Code -eq 1 -and $d.Out -match 'Nucleus 0\.1\.0 is installed, but HudClock needs >=0\.9\.0; update Nucleus\.') 'deploy: core 0.1.0 -> refused, naming both versions' $d.Out
-    Set-Core '0.10.0'
+    Ok ($d.Code -eq 1 -and $d.Out -match 'Nucleus 0\.1\.0 is installed, but HudClock needs >=0\.58\.0; update Nucleus\.') 'deploy: core 0.1.0 -> refused, naming both versions' $d.Out
+    Set-Core '0.59.0'
     $d = Deploy @()
-    Ok ($d.Code -eq 0) 'deploy: core 0.10.0 (a newer minor) -> installed' $d.Out
-    Set-Core '0.11.0' '0.1.0'
+    Ok ($d.Code -eq 0) 'deploy: core 0.59.0 (a newer minor) -> installed' $d.Out
+    Set-Core '0.60.0' '0.1.0'
     $d = Deploy @()
-    Ok ($d.Code -eq 0) 'deploy: core 0.11.0, floor 0.1.0 -> installed' $d.Out
-    Set-Core '1.0.0' '0.10.0'
+    Ok ($d.Code -eq 0) 'deploy: core 0.60.0, floor 0.1.0 -> installed' $d.Out
+    Set-Core '1.0.0' '0.59.0'
     $d = Deploy @()
-    Ok ($d.Code -eq 1 -and $d.Out -match '^HudClock not deployed: HudClock was made for Nucleus >=0\.9\.0, which this Nucleus 1\.0\.0 no longer supports \(oldest: 0\.10\.0\); update HudClock\.') 'deploy: floor 0.10.0 above the need -> refused, naming the mod' $d.Out
+    Ok ($d.Code -eq 1 -and $d.Out -match '^HudClock not deployed: HudClock was made for Nucleus >=0\.58\.0, which this Nucleus 1\.0\.0 no longer supports \(oldest: 0\.59\.0\); update HudClock\.') 'deploy: floor 0.59.0 above the need -> refused, naming the mod' $d.Out
     Ok (($d.Out.Trim() -split "`r?`n").Count -eq 1) 'deploy: the floor refusal is one line' $d.Out
-    Set-Core '0.11.0' 'soon'
+    Set-Core '0.60.0' 'soon'
     $d = Deploy @()
     Ok ($d.Code -eq 0) 'deploy: a floor that is not X.Y.Z is no floor (as core)' $d.Out
     Deploy @('-Remove') | Out-Null
@@ -242,16 +242,16 @@ try {
     Ok ($d.Code -eq 1 -and $d.Out -match "is not Nucleus's manifest") 'deploy: unreadable core mod.json -> refused' $d.Out
 
     # Core disabled.
-    Set-Core '0.9.0'
+    Set-Core '0.58.0'
     [IO.File]::WriteAllText($modsTxt, "Nucleus : 0`r`n" + $stockTxt)
     $d = Deploy @()
     Ok ($d.Code -eq 1 -and $d.Out -match 'Nucleus is installed but disabled in mods\.txt') 'deploy: core disabled -> refused' $d.Out
 
     # Good core: installed below Nucleus, above Keybinds; no settings file without -UpdateEvery; no core files bundled.
     [IO.File]::WriteAllText($modsTxt, "HudClock : 1`r`n" + $coreTxt) # a HudClock line above Nucleus must move below it
-    Set-Core '0.9.1'
+    Set-Core '0.58.1'
     $d = Deploy @()
-    Ok ($d.Code -eq 0) 'deploy: core 0.9.1 -> installed' $d.Out
+    Ok ($d.Code -eq 0) 'deploy: core 0.58.1 -> installed' $d.Out
     Eq (Txt) ("Nucleus : 1`r`nHudClock : 1`r`n" + $stockTxt) 'deploy: HudClock below Nucleus, above Keybinds'
     $files = @(Get-ChildItem (Join-Path $mods 'HudClock') -Recurse -File | ForEach-Object { $_.FullName.Substring((Join-Path $mods 'HudClock').Length + 1) } | Sort-Object)
     Eq ($files -join ',') 'Icons\clock.png,Icons\moon.png,Icons\sun.png,mod.json,Scripts\daylight.lua,Scripts\main.lua,Scripts\need.lua,Scripts\time.lua' 'deploy: exactly the clock files (no settings file, no dev.lua)'
@@ -296,7 +296,7 @@ try {
     Ok ($d.Code -eq 0 -and -not (Test-Path (Join-Path $mods 'HudClock'))) 'deploy -Remove: no clock files' $d.Out
     Eq (Txt) $stockTxt 'deploy -Remove: mods.txt byte-identical to stock'
     New-Item -ItemType Directory -Force (Join-Path $mods 'Nucleus') | Out-Null
-    Set-Core '0.9.0'
+    Set-Core '0.58.0'
     [IO.File]::WriteAllText($modsTxt, $coreTxt)
     Deploy @('-Test') | Out-Null
     Deploy @('-Remove') | Out-Null

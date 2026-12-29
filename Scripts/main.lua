@@ -9,6 +9,9 @@ local NEED -- core's minimum version, read from the generated Scripts/need.lua (
 local ELEMENT = "clock.time"
 local ICON_ID = "clock.icon"
 local BOX_ID = "clock.box"
+-- The dark shadow behind the icon and the digits, so they read over a bright sky or snow (ticket 3). Core draws it in
+-- the Nightmare theme only.
+local SHADOW = { shadow = true }
 local PLACE = { host = "hud", corner = "top-right" }
 local TICK_MS = 250 -- under half the shortest game minute (0.55 s at Fast): every minute is read at every speed
 -- Daylight mode: this many ticks in a row (10 s) with a stopped sky before the time is shown instead. It covers the gap
@@ -99,7 +102,7 @@ local function start(core)
         if okB then
             box = h
             local okI, ih = pcall(img.create, { id = ICON_ID, place = { panel = box },
-                image = { file = ICON_FILE.clock, minPx = ICON_BOUNDS.minPx, maxPx = ICON_BOUNDS.maxPx }, size = ICON_SIZE })
+                image = { file = ICON_FILE.clock, minPx = ICON_BOUNDS.minPx, maxPx = ICON_BOUNDS.maxPx }, size = ICON_SIZE, style = SHADOW })
             if okI then icon, iconKey = ih, "clock"; pcall(img.setVisible, icon, false)
             else log.warn("could not create the icon (%s); the clock shows no icon", tostring(ih)) end
         else log.warn("could not create the icon's panel (%s); the clock shows no icon", tostring(h)) end
@@ -108,7 +111,7 @@ local function start(core)
         log.info("no icons: %s's ui.image.file is not available (needs Nucleus 0.33.0)", CORE)
     end
     local okC
-    okC, el = pcall(ui.create, { id = ELEMENT, text = "", place = box and { panel = box } or PLACE })
+    okC, el = pcall(ui.create, { id = ELEMENT, text = "", place = box and { panel = box } or PLACE, style = SHADOW })
     if not okC then
         if icon then pcall(img.remove, icon) end
         if box then pcall(pan.remove, box) end

@@ -25,6 +25,7 @@
 --             one PAIRSUM line: the text's steps (none may go back) and how often the sky stepped back. Then (daylight
 --             story 2) mode RealTime through core.settings: the countdown drops by 60 s of wall clock.
 --   daylight:  see "daylight" below (as host): Time, Daylight and RealTime modes.
+--   shadow:    ticket 3, see "shadow" below (as host): the Nightmare shadow on the text and icon, with/without shots.
 -- Keys it can't press itself (Enter for touchdown) go to run.ps1 through request.txt / done.txt next to this file.
 -- Never keeps a UObject across steps: only paths, re-found with StaticFindObject.
 local CORE = "Nucleus"   -- core's name: the one place the driver spells it
@@ -1300,7 +1301,189 @@ local function buildDaylightBunker()
     shot("b1-daylight-night")
 end
 
-local build = ({ cost = buildCost, ["pair-client"] = buildPairClient, match = buildMatch, step5 = buildStep5, rebuild = buildRebuild, ["no-core"] = buildNoClock,
+-- ---------------------------------------------------------------- shadow (ticket 3)
+-- Tower Island as host, default theme (Nightmare): the drawn shadow is read from the clock's text and icon widgets
+-- (alpha 0.85, a brush to draw on the icon), then three scenes behind the top-right corner (bright sky, white overcast,
+-- snow on the ground), each shot twice without moving the camera: "-with" as the mod draws it, "-without" with the two
+-- widgets' shadow alpha set to 0 (the widgets as they were before the change), then restored. The sky's time is frozen.
+-- The shots are taken after the parachute has landed (the game keeps turning the camera before that), in a 1280x800
+-- window (the VM's default window draws the 1-unit shadow under half a pixel wide).
+local SHADOW_A = 0.85
+local function shadowAlphas()
+    local w, i = clockWidgets(), iconWidget()
+    local okT, t = pcall(function() return w.Text.ShadowColorAndOpacity.A end)
+    local okI, a = pcall(function() return i.Shadow.ColorAndOpacity.A end)
+    return okT and type(t) == "number" and t or nil, okI and type(a) == "number" and a or nil
+end
+local function alphasAre(want)
+    local t, i = shadowAlphas()
+    return t ~= nil and i ~= nil and math.abs(t - want) < 0.01 and math.abs(i - want) < 0.01, t, i
+end
+local function setShadows(a)
+    local w, i = clockWidgets(), iconWidget()
+    local c = { R = 0, G = 0, B = 0, A = a }
+    local okT = pcall(function() w.Text:SetShadowColorAndOpacity(c) end)
+    local okI = pcall(function() i.Shadow:SetColorAndOpacity(c) end)
+    return okT and okI
+end
+
+local function drawnShadow(phase)
+    step(phase .. ": drawn shadow", function()
+        local w, i = clockWidgets(), iconWidget()
+        local t, a = shadowAlphas()
+        local okO, ox, oy = pcall(function() local o = w.Text.ShadowOffset return o.X, o.Y end)
+        check(t ~= nil and math.abs(t - SHADOW_A) < 0.01 and okO and (ox ~= 0 or oy ~= 0),
+            "SHADOW %s text: shadow alpha %s, offset %s,%s", phase, tostring(t), tostring(okO and ox), tostring(okO and oy))
+        local okB, tex, vis = pcall(function() return i.Shadow.Brush.ResourceObject, tonumber(i.Shadow:GetVisibility()) end)
+        check(a ~= nil and math.abs(a - SHADOW_A) < 0.01 and okB and valid(tex) and not hiddenVis(vis),
+            "SHADOW %s icon: shadow alpha %s, texture %s, visibility %s", phase, tostring(a), okB and valid(tex) and pathOf(tex) or "none", tostring(okB and vis))
+    end)
+end
+
+local function withAndWithout(scene)
+    step(scene .. ": clock on screen", function()
+        local st = state()
+        local ok, pitch, yaw = pcall(function() local r = pc().PlayerCameraManager:GetCameraRotation() return r.Pitch, r.Yaw end)
+        check(st.drawn and iconState().drawn, "DRAWN %s the clock and icon are on the HUD (%s); camera pitch %.0f yaw %.0f",
+            scene, stateText(st), ok and pitch or -999, ok and yaw or -999)
+    end)
+    shot(scene .. "-with")
+    step(scene .. ": shadow off", function()
+        local set = setShadows(0)
+        local t = os.clock()
+        return function()
+            if os.clock() - t < 1.5 then return false end
+            local same, ta, ia = alphasAre(0)
+            check(set and same, "WITHOUT %s text alpha %s, icon alpha %s", scene, tostring(ta), tostring(ia))
+            return true
+        end, 10, scene .. " shadow off"
+    end)
+    shot(scene .. "-without")
+    step(scene .. ": shadow back", function()
+        local set = setShadows(SHADOW_A)
+        local same, ta, ia = alphasAre(SHADOW_A)
+        check(set and same, "RESTORED %s text alpha %s, icon alpha %s", scene, tostring(ta), tostring(ia))
+    end)
+end
+
+-- Weather and time for a scene (host, test only). UDW drives the cloud cover, fog and snow: set as manual overrides.
+local function weather(scene, tod, coverage, fog, snow)
+    step(scene .. ": weather", function()
+        local s, u = sky(), FindFirstOf("Ultra_Dynamic_Weather_C")
+        if not check(s ~= nil and valid(u), "WEATHER %s live sky and weather found", scene) then return end
+        local ok, err = pcall(function()
+            s["Animate Time of Day"] = false
+            s["Time of Day"] = tod
+            s["Cloud Coverage"] = coverage
+            for key, v in pairs({ ["Cloud Coverage"] = coverage, ["Fog"] = fog, ["Material Snow Coverage"] = snow, ["Snow"] = 0.0 }) do
+                u[key .. " - Manual Override"] = true
+                u[key] = v
+            end
+        end)
+        check(ok, "WEATHER %s time %.0f, cloud %.0f, fog %.0f, ground snow %.0f (%s)", scene, tod, coverage, fog, snow, ok and "ok" or tostring(err))
+    end)
+end
+
+local function pawn()
+    local p = pc()
+    local okP, w = pcall(function() return p.Pawn end)
+    return okP and valid(w) and w or nil
+end
+
+-- Waits until the parachute has landed: the pawn walking and at one height for 5 s, with the clock on the HUD, and far
+-- below where the match began (it walks inside the plane before the jump).
+local function landed()
+    step("shadow: landed", function()
+        local z, since, top
+        return function()
+            local w = pawn()
+            if not w then return false end
+            local ok, mode, at = pcall(function() return tonumber(w.CharacterMovement.MovementMode), w:K2_GetActorLocation().Z end)
+            if ok then top = math.max(top or at, at) end
+            if not (ok and mode == 1 and top - at > 10000 and state().drawn) then z = nil return false end
+            if not z or math.abs(at - z) > 20 then z, since = at, os.clock() return false end
+            if os.clock() - since < 5 then return false end
+            say("LANDED at Z %.0f", at)
+            return true
+        end, 240, "the parachute lands"
+    end)
+end
+
+local function turn(pitch, yaw) return pcall(function() pc():SetControlRotation({ Pitch = pitch, Yaw = yaw, Roll = 0 }) end) end
+
+-- Turns the camera so the sun is behind the clock: the clock's place on the screen is known (top-right, GAP from both
+-- edges), so search for the pitch and yaw that project the sun's direction there.
+local function aimSunAtClock()
+    step("sky: aim", function()
+        local ok, err = pcall(function()
+            local r = sky().Sun:K2_GetComponentRotation()
+            local sunPitch, sunYaw = math.rad(-r.Pitch), math.rad(r.Yaw + 180)
+            local w, hud = select(2, state())
+            local ds = w:GetDesiredSize()
+            local world = hud:GetWorld()
+            local vp, scale = WLL():GetViewportSize(world), WLL():GetViewportScale(world)
+            local cw, ch = vp.X / scale, vp.Y / scale
+            local half = math.tan(math.rad(pc().PlayerCameraManager:GetFOVAngle()) / 2)
+            local wantX = ((cw - GAP - ds.X / 2) / cw * 2 - 1) * half
+            local wantY = (1 - (GAP + ds.Y / 2) / ch * 2) * half * ch / cw
+            local s1, s2, s3 = math.cos(sunPitch) * math.cos(sunYaw), math.cos(sunPitch) * math.sin(sunYaw), math.sin(sunPitch)
+            local best, bp, by = math.huge, 0, 0
+            for p = -20, 80 do
+                for dy = -150, 0 do
+                    local pr, yr = math.rad(p), sunYaw + math.rad(dy)
+                    local f = s1 * math.cos(pr) * math.cos(yr) + s2 * math.cos(pr) * math.sin(yr) + s3 * math.sin(pr)
+                    if f > 0.3 then
+                        local x = (-s1 * math.sin(yr) + s2 * math.cos(yr)) / f
+                        local y = (-s1 * math.sin(pr) * math.cos(yr) - s2 * math.sin(pr) * math.sin(yr) + s3 * math.cos(pr)) / f
+                        local e = (x - wantX) ^ 2 + (y - wantY) ^ 2
+                        if e < best then best, bp, by = e, p, math.deg(yr) end
+                    end
+                end
+            end
+            turn(bp, by)
+            say("AIM sky: sun pitch %.0f yaw %.0f, camera pitch %.0f yaw %.0f, fov %.0f (error %.3f)", math.deg(sunPitch), math.deg(sunYaw), bp, by,
+                pc().PlayerCameraManager:GetFOVAngle(), math.sqrt(best))
+            assert(best < 0.01, "no camera angle puts the sun behind the clock")
+        end)
+        check(ok, "AIM sky the sun is behind the clock (%s)", ok and "ok" or tostring(err))
+    end)
+end
+
+local function buildShadow()
+    waitWorld("menu1", "NewMainMenu", 120)
+    waitHud("menu1", 60)
+    enterMatch("match1")
+    weather("sky", 900.0, 0.0, 0.0, 1.0)
+    settleFor("match1 time", 2) -- the clock reads the frozen time at its next tick
+    clockShown("match1")
+    step("match1: icon drawn", function() return function() return iconState().drawn end, 15, "the icon is drawn" end)
+    drawnShadow("match1")
+    landed()
+    step("shadow: window", function()
+        local ok, err = pcall(function()
+            StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):ExecuteConsoleCommand(pc():GetWorld(), "r.SetRes 1280x800wf", pc())
+        end)
+        check(ok, "WINDOW 1280x800 (%s)", ok and "ok" or tostring(err))
+    end)
+    -- A new match shows the objective banner and maybe the "preparing shaders" overlay: wait them out.
+    settleFor("shadow window", 20)
+    -- (a) bright sky: the sun itself behind the clock.
+    aimSunAtClock()
+    settleFor("sky", 8)
+    withAndWithout("sky")
+    -- (b) white overcast: full cloud and thick fog
+    weather("overcast", 1200.0, 10.0, 8.0, 1.0)
+    step("overcast: aim", function() turn(25, 90) end)
+    settleFor("overcast", 20)
+    withAndWithout("overcast")
+    -- (c) snow: look down from where it stands, so the snow on the ground fills the frame.
+    weather("snow", 1200.0, 0.0, 0.0, 1.0)
+    step("snow: aim", function() check(turn(-50, 90), "AIM snow the camera looks down") end)
+    settleFor("snow", 15)
+    withAndWithout("snow")
+end
+
+local build = ({ cost = buildCost, shadow = buildShadow, ["pair-client"] = buildPairClient, match = buildMatch, step5 = buildStep5, rebuild = buildRebuild, ["no-core"] = buildNoClock,
                  ["old-core"] = buildNoClock, measure = buildMeasure, speed = buildSpeed,
                  daylight = buildDaylight, ["daylight-bunker"] = buildDaylightBunker })[SCENARIO]
 if not build then
