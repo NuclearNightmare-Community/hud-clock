@@ -101,5 +101,130 @@ raises(function() D.isDay(1000, 900, 900) end, "both 900", "isDay raises on equa
 raises(function() D.isDay(0 / 0, 600, 1800) end, "Time of Day must be a finite number", "isDay raises on a NaN time")
 raises(function() D.minutesUntilChange(1000, nil, 1800) end, "Dawn Time", "minutesUntilChange raises on a missing dawn")
 
+-- ---------------------------------------------------------------- real time (daylight story 2)
+local function near(got, want, name) ok(type(got) == "number" and math.abs(got - want) < 1e-9, name, "got " .. tostring(got) .. ", want " .. tostring(want)) end
+local function skyOf(over)
+    local s = { speed = 1.0, dayLength = 10, nightLength = 10, system = false, simulate = false }
+    for k, v in pairs(over or {}) do s[k] = v end
+    return s
+end
+near(D.rate(600, 1800, true, skyOf()), 2, "rate: stock sky by day, 2 units a second")
+near(D.rate(600, 1800, false, skyOf()), 2, "rate: stock sky by night")
+near(D.rate(600, 1800, true, skyOf{ speed = 1.5 }), 3, "rate: Fast")
+near(D.rate(600, 1800, true, skyOf{ speed = 0.5 }), 1, "rate: Long")
+near(D.rate(600, 1800, true, skyOf{ dayLength = 20 }), 1, "M4: a day twice as long runs half as fast")
+near(D.rate(600, 1800, false, skyOf{ dayLength = 20 }), 2, "M4: the night keeps its own rate")
+near(D.rate(400, 2000, true, skyOf()), 1600 / 600, "rate: a longer day half")
+near(D.rate(400, 2000, false, skyOf()), 800 / 600, "rate: the shorter night half")
+near(D.rate(1800, 600, true, skyOf()), 2, "rate: a day that wraps midnight")
+near(D.rate(600, 2400, true, skyOf()), 3, "rate: dusk at 2400")
+for i, over in ipairs{ { dayLength = 0 }, { dayLength = -1 }, { dayLength = 0 / 0 }, { dayLength = "10" }, { dayLength = math.huge },
+                       { speed = 0 }, { speed = -1 }, { speed = 0 / 0 }, { speed = {} }, { system = true }, { simulate = true } } do
+    eq(D.rate(600, 1800, true, skyOf(over)), nil, "M7: no computed rate (" .. i .. ")")
+end
+for _, k in ipairs{ "speed", "dayLength", "system", "simulate" } do
+    local s = skyOf(); s[k] = nil
+    eq(D.rate(600, 1800, true, s), nil, "M7: unreadable " .. k)
+end
+eq(D.rate(600, 1800, true, {}), nil, "M7: nothing readable")
+
+local function left(tod, rate) return D.formatSeconds(D.secondsUntilChange(tod, 600, 1800, rate)) end
+eq(left(1400, 2), "3:20", "M1: day")
+eq(left(2300, 2), "5:50", "M2: night, around midnight")
+eq(left(1799.9, 2), "0:01", "M3: just before the flip")
+eq(left(1799.999999, 2), "0:01", "M3: never 0:00")
+eq(left(1800, 2), "10:00", "M3: at the flip, the whole night")
+eq(left(600, 2), "10:00", "at dawn: the whole day")
+eq(left(1400.0000000001, 2), "3:20", "floating-point noise doesn't add a second")
+ok(math.type(D.secondsUntilChange(600, 600, 1800, 1e-300)) == "integer", "a rate next to nothing still gives an integer")
+raises(function() D.secondsUntilChange(1000, 600, 1800, 0) end, "above 0", "secondsUntilChange rejects a rate of 0")
+raises(function() D.secondsUntilChange(1000, 600, 1800, 0 / 0) end, "above 0", "secondsUntilChange rejects NaN")
+eq(D.formatSeconds(0), "0:00", "formatSeconds 0")
+eq(D.formatSeconds(5), "0:05", "formatSeconds 5")
+eq(D.formatSeconds(3725), "62:05", "formatSeconds over an hour stays minutes")
+raises(function() D.formatSeconds(1.5) end, "non-negative integer", "formatSeconds rejects a float")
+
+local function pick(c, m) local r, d = D.pickRate(c, m) return tostring(r) .. " " .. tostring(d) end
+eq(pick(2, nil), "2 false", "pickRate: computed alone")
+eq(pick(nil, 3), "3 false", "pickRate: measured alone")
+eq(pick(nil, nil), "nil false", "pickRate: neither")
+eq(pick(2, 2.09), "2 false", "pickRate: within 5% the computed one")
+eq(pick(2, 1.91), "2 false", "pickRate: within 5% below")
+eq(pick(2, 2.2), "2.2 true", "M8: over 5% the measured one")
+eq(pick(2, 1.8), "1.8 true", "M8: under 5% the measured one")
+
+-- the tracker: a sky at `rate` units a second sampled every `dt` s from time t for `n` samples.
+local function sky(rate, tod) return { t = 100, tod = tod or 700, rate = rate, day = true, computed = rate, tr = D.newTracker() } end
+local function run(s, seconds, dt)
+    dt = dt or 0.25
+    local m, stuck, firsts, firstAt = nil, false, 0, nil
+    local start = s.t
+    for _ = 1, math.floor(seconds / dt + 0.5) do
+        s.t = s.t + dt
+        s.tod = (s.tod + s.rate * dt) % 2400
+        local first
+        m, stuck, first = s.tr:sample(s.t, s.tod, s.day, s.computed)
+        if first then firsts = firsts + 1; firstAt = firstAt or (s.t - start) end
+    end
+    return m, stuck, firsts, firstAt
+end
+do
+    local s = sky(2)
+    local m, stuck, firsts, at = run(s, 11.75)
+    eq(m, nil, "tracker: nothing before 2 s ignored and 10 s of samples")
+    eq(stuck, false, "tracker: a moving sky isn't stuck")
+    m, _, firsts, at = run(s, 1)
+    near(m, 2, "tracker: the rate after 12 s")
+    eq(firsts, 1, "tracker: first offered once")
+    local _, _, again = run(s, 60)
+    eq(again, 0, "tracker: not offered as first again in the same window")
+    ok(#s.tr.times <= 121, "tracker: the window stays at 30 s", #s.tr.times)
+    near(run(s, 1), 2, "tracker: still 2 after 70 s")
+    s.tod = 2399; s.rate = 2
+    run(s, 1) -- a jump
+    near(run(s, 40), 2, "tracker: the wrap at 2400 is a normal step")
+end
+do -- M9: each restart
+    local function fresh() local s = sky(2) near(run(s, 20), 2, "tracker: measured before the restart") return s end
+    local function restarts(s, name)
+        eq(run(s, 0.25), nil, "M9 " .. name .. ": the window restarts")
+        eq(run(s, 11.5), nil, "M9 " .. name .. ": 2 s ignored, then 10 s")
+        near(run(s, 0.5), s.rate, "M9 " .. name .. ": measured again, unskewed")
+    end
+    local s = fresh(); s.tod = s.tod + 100; restarts(s, "forward jump")
+    s = fresh(); s.tod = s.tod + 4; restarts(s, "small forward jump")
+    s = fresh(); s.tod = s.tod - 50; restarts(s, "backward step")
+    s = fresh(); s.day = false; restarts(s, "day/night change")
+    s = fresh(); s.rate, s.computed = 1, 1; restarts(s, "computed rate change")
+    s = fresh(); s.t = s.t + 3; restarts(s, "sample gap")
+    s = fresh(); s.tod = s.tod - 0.9
+    near(run(s, 0.25), (36 - 0.9) / 18, "a step back under 1 unit (client snap) keeps the window")
+end
+do -- the sky faster than its settings: still measured (one sample later)
+    local s = sky(20); s.computed = 2
+    near(run(s, 20), 20, "tracker: a rate far above the settings' is measured")
+    s = sky(2); s.computed = nil
+    near(run(s, 20), 2, "tracker: measured without a computed rate (M7)")
+    s = sky(2 / 72); s.computed = nil
+    near(run(s, 20), 2 / 72, "tracker: system time's slow rate is measured")
+end
+do -- M6: not advancing
+    local s = sky(2)
+    run(s, 20)
+    s.rate = 0
+    local m, stuck = run(s, 1.75)
+    eq(stuck, false, "M6: under 2 s unchanged is not stuck")
+    m, stuck = run(s, 0.25)
+    eq(stuck, true, "M6: unchanged 2 s")
+    eq(m, nil, "M6: no rate while stuck")
+    s.rate = 2
+    m, stuck = run(s, 0.25)
+    eq(stuck, false, "M6: moving again at once")
+    eq(run(s, 11.5), nil, "M6: the flat part isn't in the window")
+    near(run(s, 0.5), 2, "M6: measured again")
+    s.tr:reset()
+    eq(run(s, 11), nil, "reset forgets the window")
+end
+
 print(string.format("daylight_test: %d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

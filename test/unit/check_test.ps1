@@ -190,6 +190,10 @@ function Pair-Log([string] $sum) {
         (L 'HudClockDriver' "OK MATCHES pair text 10:05 matches the sky's 10:05 (H/M/S 10:5)"),
         (L 'HudClockDriver' "OK MATCHES pair-end text 12:05 matches the sky's 12:05 (H/M/S 12:5)"))
     if ($sum) { $l += L 'HudClockDriver' "PAIRSUM $sum" }
+    $l += L 'HudClock' 'SETTING mode=RealTime'; $l += L 'HudClockDriver' 'OK SETFOR pair mode=RealTime (ok)'
+    $l += L 'HudClock' 'DEBUG RATE computed=2.0000 measured=2.0100'
+    $l += L 'HudClockDriver' 'OK REALDROP pair-real 8:00 -> 6:59: dropped 61 s in 61 s of wall clock'
+    $l += L 'HudClock' 'SETTING mode=Time' 
     return $l + (End-Log)
 }
 $pairOk = 'changes=140 step1=140 step2=0 step3plus=0 back=0 samples=2400 skyBack=110 skyBackMinute=1 maxSkyBack=0.0420 heldAhead=3'
@@ -199,6 +203,9 @@ Expect (Pair-Log ($pairOk -replace 'back=0 samples', 'back=1 samples')) 'pair-cl
 Expect (Pair-Log ($pairOk -replace 'step3plus=0', 'step3plus=1')) 'pair-client' 1 'pair-client: a step of 3 fails' 'FAIL: PAIR client text'
 Expect (Pair-Log '') 'pair-client' 1 'pair-client: no PAIRSUM fails'
 Expect ((Pair-Log $pairOk) | Where-Object { $_ -notmatch 'MATCHES pair-end' }) 'pair-client' 1 'pair-client: no end check fails'
+Expect ((Pair-Log $pairOk) | Where-Object { $_ -notmatch 'OK REALDROP' }) 'pair-client' 1 'pair-client: no real-time drop fails'
+Expect ((Pair-Log $pairOk) | Where-Object { $_ -notmatch 'DEBUG RATE' }) 'pair-client' 1 'pair-client: no RATE line fails' 'FAIL: RATE: 0'
+Expect ((Pair-Log $pairOk) -replace 'measured=2\.0100', 'measured=2.2000') 'pair-client' 1 'pair-client: a measured rate over 5% off fails' 'FAIL: RATE'
 
 # ---------------------------------------------------------------- daylight, daylight-bunker (daylight story 1)
 function Day-Log([string] $scenario) {
@@ -216,6 +223,10 @@ function Day-Log([string] $scenario) {
             'RESUMED d1-stopped-speed', 'STOPPED d1-equal-times', 'RESUMED d1-equal-times') { $l += L 'HudClockDriver' "OK $c (...)" }
         $l += L 'HudClock' "WARN daylight unusable ('Dawn Time' and 'Dusk Time' are both 600.0); showing the time instead"
         foreach ($s in 'd1-stopped-animate', 'd1-stopped-speed', 'd1-equal-times') { $l += L 'HudClockDriver' "SHOT $s" }
+        $l += L 'HudClock' 'SETTING mode=RealTime'; $l += L 'HudClockDriver' 'OK SETFOR d1-real mode=RealTime (ok)'
+        foreach ($c in 'REALDAY', 'REALDROP', 'REALFLIP', 'REALPAUSE', 'REALRESUME') { $l += L 'HudClockDriver' "OK $c d1-real (...)" }
+        foreach ($s in 'd1-real-day', 'd1-real-flip', 'd1-real-stopped') { $l += L 'HudClockDriver' "SHOT $s" }
+        $l += L 'HudClock' 'DEBUG RATE computed=3.0000 measured=2.9800'
     } else {
         foreach ($c in 'ICONDRAWN b1-time', 'ONE b1-time', 'MATCHES b1-time', 'SETFOR b1 mode=Daylight', 'COUNTDOWN b1-day', 'MOON b1-day', 'COUNTDOWN b1-night', 'SUN b1-night') { $l += L 'HudClockDriver' "OK $c (...)" }
         $l += L 'HudClock' 'SETTING mode=Daylight'
@@ -240,6 +251,10 @@ $early = @($d | Where-Object { $_ -match 'WARN daylight stopped' })
 $moved = @($d[0..3]) + $early + @($d[4..($d.Count - 1)] | Where-Object { $_ -notmatch 'WARN daylight stopped' })
 Expect $moved 'daylight' 1 'daylight: a stopped WARN before the forced stop fails' 'FAIL: the stopped WARN' 'vm'
 Expect ((Day-Log 'daylight') + (L 'HudClock' "WARN daylight stopped ('Time Speed' is 0); showing the time instead")) 'daylight' 1 'daylight: a second stopped WARN fails' 'FAIL' 'vm'
+Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'OK REALDROP' }) 'daylight' 1 'daylight: no real-time drop fails' 'FAIL'
+Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'SHOT d1-real-stopped' }) 'daylight' 1 'daylight: no pause shot fails' 'FAIL'
+Expect ((Day-Log 'daylight') + (L 'HudClock' 'DEBUG RATE computed=2.0000 measured=2.5000')) 'daylight' 1 'daylight: one rate off fails' 'FAIL: RATE'
+Expect ((Day-Log 'daylight') + (L 'HudClock' "RATE the sky's time runs at 4.0000 units a second, its settings say 2.0000; using the measured rate")) 'daylight' 1 'daylight: a disagreement line fails' 'FAIL'
 Expect ((Day-Log 'daylight') | Where-Object { $_ -notmatch 'OK WRAPJUMP' }) 'daylight' 1 'daylight: no wrap check fails' 'FAIL'
 
 # ---------------------------------------------------------------- hand

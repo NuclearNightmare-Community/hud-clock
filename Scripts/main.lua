@@ -51,16 +51,18 @@ local function devFlags()
 end
 local settings = devFlags()
 
--- mode (daylight story 1): "Time" (the game time, as before) or "Daylight" (the game time left until dusk or dawn, with
--- an icon of what is coming: a moon by day, a sun by night). An enum setting in mod.json, read through core.settings like updateEvery, changeable anytime.
+-- mode (daylight story 1): "Time" (the game time, as before), "Daylight" (the game time left until dusk or dawn, with
+-- an icon of what is coming: a moon by day, a sun by night) or "RealTime" (story 2: the same in real minutes and
+-- seconds). An enum setting in mod.json, read through core.settings like updateEvery, changeable anytime.
 local MODE_DEFAULT = "Time"
-local function validMode(v) return v == "Time" or v == "Daylight" end
+local function validMode(v) return v == "Time" or v == "Daylight" or v == "RealTime" end
 -- The icons (Icons/*.png in this mod's folder, shown by core's ui.image { file = ... }; core 0.33.0, feature
 -- ui.image.file). Without that core feature the clock simply has no icon.
 local ICON_BOUNDS = { minPx = 16, maxPx = 256 }
 local ICON_FILE = { clock = "Icons/clock.png", sun = "Icons/sun.png", moon = "Icons/moon.png" }
 local ICON_SIZE = 22
-local HOLD_BACK_MIN = 2 -- daylight mode: a countdown that rises by this many minutes or fewer, in the same state, is held back
+local HOLD_BACK = 2 -- daylight modes: a countdown that rises by this many minutes (RealTime: seconds) or fewer, in the same state, is held back
+local PAUSED = " ||" -- RealTime: after the game-time countdown while the sky's time stands still
 
 -- ---------------------------------------------------------------- the clock (clock story 3)
 local function start(core)
@@ -130,7 +132,10 @@ local function start(core)
     end
 
     local lastKey      -- daylight mode: "day|night" and the text last shown; nil when something else was shown
-    local lastDay, lastMinutes -- daylight mode: the state and countdown last shown (for the hold-back)
+    local lastDay, lastKind, lastValue -- daylight mode: the state, unit and countdown last shown (for the hold-back)
+    local tracker = daylight.newTracker() -- RealTime: the measured rate of the sky's time
+    local toldRate = false -- RealTime: the disagreement line was logged in this match
+    local ticks = 0        -- counts the clock's ticks: the time source without core.clock
     local stoppedTicks = 0 -- daylight mode: ticks in a row with a stopped sky in a started match
     local last         -- the slot (time.slot) last shown; nil after a hide, so the next value shows at once
     local visible = false
@@ -153,11 +158,34 @@ local function start(core)
     -- clock reads a tick) only with debug, so profile measures the tick about as a normal install runs it.
     local total = micros and (settings.debug or settings.profile)
     local timing = micros and settings.debug
+    -- RealTime (daylight story 2): the real seconds left until the change, or why the game time is shown instead:
+    -- -> seconds | nil, paused. paused: the sky's time stands still (its flags, or Time of Day unchanged for 2 s).
+    local function realSeconds(tod, dawn, dusk, day)
+        local sky = time.readRate()
+        if daylight.stopped(sky.animate, sky.speed, sky.system) then
+            tracker:reset()
+            return nil, true
+        end
+        local computed = daylight.rate(dawn, dusk, day, sky)
+        local now = micros and micros() / 1e6 or ticks * TICK_MS / 1000
+        local measured, stuck, first = tracker:sample(now, tod, day, computed)
+        if stuck then return nil, true end
+        if first then log.debug("RATE computed=%s measured=%.4f", computed and string.format("%.4f", computed) or "none", measured) end
+        local rate, differs = daylight.pickRate(computed, measured)
+        if differs and not toldRate then
+            toldRate = true
+            log.info("RATE the sky's time runs at %.4f units a second, its settings say %.4f; using the measured rate", measured, computed)
+        end
+        if not rate then return nil, false end
+        return daylight.secondsUntilChange(tod, dawn, dusk, rate), false
+    end
+
     -- Daylight mode's tick (daylight story 1): true when it handled the tick (drew, or hid for "no sky"), false to fall
     -- back to Time mode for this tick (a sky without usable Dawn Time / Dusk Time, or one stopped for STOPPED_TICKS:
     -- one WARN per reason).
     local function daylightTick()
-        local stopped = time.readStopped()
+        local stopped
+        if mode == "Daylight" then stopped = time.readStopped() end
         stoppedTicks = stopped and stoppedTicks + 1 or 0
         local tod, dawn, dusk = time.readDaylight()
         if not tod then
@@ -184,14 +212,23 @@ local function start(core)
             return false
         end
         local day = daylight.isDay(tod, dawn, dusk)
-        local minutes = daylight.minutesUntilChange(tod, dawn, dusk)
+        local kind, value, paused = "min", nil, false
+        if mode == "RealTime" then
+            local seconds
+            seconds, paused = realSeconds(tod, dawn, dusk, day)
+            if seconds then kind, value = "sec", seconds end
+        end
+        value = value or daylight.minutesUntilChange(tod, dawn, dusk)
         -- On a client the sky's once-a-second replication snap can step Time of Day back briefly (time.shouldShow): a
-        -- countdown that rises by a minute or two within the same day or night is that snap, so the shown value stays.
-        local held = lastKey ~= nil and lastDay == day and minutes > lastMinutes and minutes - lastMinutes <= HOLD_BACK_MIN
-        local text = daylight.format(held and lastMinutes or minutes)
+        -- countdown that rises by a minute (or second) or two within the same day or night is that snap, so the shown
+        -- value stays.
+        local held = lastKey ~= nil and lastDay == day and lastKind == kind and value > lastValue and value - lastValue <= HOLD_BACK
+        if held then value = lastValue end
+        local text = (kind == "sec" and daylight.formatSeconds or daylight.format)(value)
+        if paused then text = text .. PAUSED end
         local key = (day and "day " or "night ") .. text
         local coming = day and "moon" or "sun" -- the icon says what the countdown runs to
-        if not held then lastDay, lastMinutes = day, minutes end
+        lastDay, lastKind, lastValue = day, kind, value
         if key ~= lastKey then
             local flipped = lastKey == nil or lastKey:sub(1, 3) ~= key:sub(1, 3)
             local t1 = timing and micros()
@@ -211,7 +248,8 @@ local function start(core)
 
     local function tick()
         local t0 = timing and micros()
-        if mode == "Daylight" and daylightTick() then
+        ticks = ticks + 1
+        if mode ~= "Time" and daylightTick() then
             if timing then cost.read = cost.read + (micros() - t0) end
             return
         end
@@ -272,6 +310,8 @@ local function start(core)
         pcall(time.forget)
         pcall(setShown, false)
         last, lastKey, visible, stoppedTicks = nil, nil, false, 0
+        tracker:reset()
+        toldRate = false
     end)
 
     -- A changed updateEvery (the Mod Manager, or anyone through core.settings) applies at the next tick: last is
@@ -279,9 +319,10 @@ local function start(core)
     local okW, errW = pcall(function()
         return cs.watch(function(key, value)
             if key == "mode" then
-                if not validMode(value) then log.warn("mode changed to %s, which isn't Time or Daylight; keeping %s", tostring(value), mode) return end
+                if not validMode(value) then log.warn("mode changed to %s, which isn't Time, Daylight or RealTime; keeping %s", tostring(value), mode) return end
                 if value == mode then return end
                 mode, last, lastKey, stoppedTicks = value, nil, nil, 0
+                tracker:reset()
                 log.info("SETTING mode=%s", mode)
                 return
             end

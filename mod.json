@@ -12,8 +12,9 @@
   "settings": {
     "updateEvery": { "type": "int", "default": 1, "min": 1, "max": 60,
                      "label": "Update Every N Game Minutes", "changeable": "anytime" },
-    "mode": { "type": "enum", "default": "Time", "values": ["Time", "Daylight"],
-              "label": "Mode", "help": "Time shows the game time. Daylight shows the game time left until dusk (moon) or dawn (sun), or the time if day or night never ends (Update Every applies to Time only).",
+    "mode": { "type": "enum", "default": "Time", "values": ["Time", "Daylight", "RealTime"],
+              "labels": { "Daylight": "Daylight (game time)", "RealTime": "Daylight (real time)" },
+              "label": "Mode", "help": "Time shows the game time. Daylight shows the time left to dusk (moon) or dawn (sun) in game (H:MM) or real time (M:SS); || in real time: the sky stands still. Equal dawn and dusk, or a stopped game-time sky, shows the time. Update Every is for Time only.",
               "changeable": "anytime" }
   },
   "license": "MIT"

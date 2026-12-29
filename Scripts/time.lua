@@ -7,6 +7,7 @@
 --   time.shouldShow(last, slot, perDay) -> boolean          show this slot? (holds back a 1-2 slot step back)
 --   time.readDaylight()    -> tod, dawn, dusk | nil, reason game thread; the sky's Time of Day, Dawn Time, Dusk Time (daylight mode)
 --   time.readStopped()     -> why | nil                     game thread; why the sky's time doesn't move in a started match
+--   time.readRate()        -> table                         game thread; the sky's settings its time's rate comes from
 --   time.forget()                                           drop the remembered paths (after a map change)
 --   time.takeNote()        -> message, level | nil          the once-per-sky conversion check's result, to log
 --   time.useHandles(ref, deref, free)                       keep the sky as a core weak handle instead of a path
@@ -248,6 +249,25 @@ function M.readDaylight()
         return nil, "read failed: " .. tostring(a):match("^[^\n]*")
     end
     return a, b, c
+end
+
+-- readRate() -> { animate, speed, system, simulate, dayLength, nightLength } (daylight story 2): the sky's 'Animate Time
+-- of Day', 'Time Speed', 'Use System Time', 'Simulate Real Sun', 'Day Length' and 'Night Length', as read (daylight.lua
+-- judges types and ranges). Empty when there is no sky or a read throws. Never raises.
+local function readRateRaw()
+    local sky = findSky()
+    if not sky then return {} end
+    return { animate = sky["Animate Time of Day"], speed = sky["Time Speed"], system = sky["Use System Time"],
+             simulate = sky["Simulate Real Sun"], dayLength = sky["Day Length"], nightLength = sky["Night Length"] }
+end
+
+function M.readRate()
+    local ok, t = pcall(readRateRaw)
+    if not ok then
+        skyRef.path = nil
+        return {}
+    end
+    return t
 end
 
 -- readStopped() -> why | nil: why the sky's time doesn't move although the match has started, or nil when it moves,

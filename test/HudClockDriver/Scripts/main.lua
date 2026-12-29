@@ -22,7 +22,9 @@
 --             SPEEDSUM line per speed counts the text's changes by step size (check.ps1 judges them).
 --   pair-client: story 5, B in a pair run (test/pair/hud-clock-scenarios.ps1): never travels or presses keys; once in the
 --             host's match it samples the clock's text and its own (replicated) sky every 50 ms for 120 s and logs
---             one PAIRSUM line: the text's steps (none may go back) and how often the sky stepped back.
+--             one PAIRSUM line: the text's steps (none may go back) and how often the sky stepped back. Then (daylight
+--             story 2) mode RealTime through core.settings: the countdown drops by 60 s of wall clock.
+--   daylight:  see "daylight" below (as host): Time, Daylight and RealTime modes.
 -- Keys it can't press itself (Enter for touchdown) go to run.ps1 through request.txt / done.txt next to this file.
 -- Never keeps a UObject across steps: only paths, re-found with StaticFindObject.
 local CORE = "Nucleus"   -- core's name: the one place the driver spells it
@@ -732,6 +734,44 @@ local function buildSpeed()
     end
 end
 
+-- ---------------------------------------------------------------- real time (daylight story 2)
+local setMode, settleFor -- defined with the daylight scenarios below
+local function secondsOfText(text) local m, s = tostring(text):match("^(%d+):(%d%d)$") return m and (tonumber(m) * 60 + tonumber(s)) or nil end
+local function ms(seconds) return string.format("%d:%02d", seconds // 60, seconds % 60) end
+
+-- The shown M:SS drops by the elapsed wall-clock time (os.time) over at least `seconds` s, within 3 s. Starts at a
+-- change of the text; starts over if day turns into night meanwhile.
+local function realDrop(phase, seconds)
+    step(phase .. ": real drop", function()
+        local first, s0, t0, day, last, bad, rose = nil, nil, nil, nil, nil, 0, 0
+        return function()
+            local text = state().text
+            local v = secondsOfText(text)
+            local s = sky()
+            local tod, dawn, dusk = s and s["Time of Day"], s and s["Dawn Time"], s and s["Dusk Time"]
+            if type(tod) ~= "number" or type(dawn) ~= "number" or type(dusk) ~= "number" then return false end
+            local isDay = tod % 2400 >= dawn and tod % 2400 < dusk
+            if t0 and isDay ~= day then say("REAL %s day/night changed, starting over", phase); first, t0 = nil, nil end
+            if not t0 then
+                if not v then return false end
+                first = first or v
+                if v ~= first then s0, t0, day, last = v, os.time(), isDay, v; say("REAL %s from %s", phase, text) end
+                return false
+            end
+            if not v then bad = bad + 1 else
+                if v > last + 2 then rose = rose + 1 end
+                last = v
+            end
+            local elapsed = os.time() - t0
+            if elapsed < seconds + 1 then return false end
+            check(v ~= nil and bad == 0 and rose == 0 and math.abs((s0 - v) - elapsed) <= 3,
+                "REALDROP %s %s -> %s: dropped %s s in %d s of wall clock (samples without M:SS %d, rises %d)",
+                phase, ms(s0), tostring(text), tostring(v and s0 - v), elapsed, bad, rose)
+            return true
+        end, seconds + 40, phase .. " the real-time countdown over " .. seconds .. " s"
+    end)
+end
+
 -- ---------------------------------------------------------------- pair-client (clock story 5, in a pair run)
 -- B joins the host's friends-only lobby (pair.ps1); B's sky is a client copy: the host replicates Time of Day once a
 -- second and OnRep snaps B's value to it, so B's time can step back a little. The clock holds back a step back of 1-2
@@ -802,6 +842,9 @@ local function buildPairClient()
         end, PAIR_SECONDS + 15, "pair sample"
     end)
     clockShown("pair-end", 1, 2)
+    setMode("pair", "RealTime")
+    realDrop("pair-real", 60)
+    setMode("pair", "Time")
 end
 
 -- ---------------------------------------------------------------- daylight (daylight story 1)
@@ -869,7 +912,7 @@ local function shot(label)
         return request("shot " .. label), 30, "shot " .. label
     end)
 end
-local function settleFor(phase, seconds)
+function settleFor(phase, seconds)
     step(phase .. ": settle", function()
         local t = os.clock()
         return function() return os.clock() - t >= seconds end, seconds + 5, phase .. " settle"
@@ -911,7 +954,7 @@ local function touchdownRetry(phase, seconds)
         end, seconds, phase .. " touchdown and HUD"
     end)
 end
-local function setMode(phase, value)
+function setMode(phase, value)
     step(phase .. ": setFor mode=" .. value, function()
         local cs = S.core and S.core.settings
         local okS, r, why = pcall(function() return cs.setFor(CLOCK, "mode", value) end)
@@ -1092,6 +1135,96 @@ local function noCountdown(phase, key, forced, hold)
     end)
 end
 
+-- RealTime mode (daylight story 2), on the host: M:SS from the sky's own settings, its drop against the wall clock, the
+-- flip, and the marker while the sky stands still.
+-- The sky's units a real second and the half's figures, by the sky's formula (independent of the mod's code).
+local function skyReal()
+    local s, d = sky(), skyDay()
+    if not (s and d) then return nil end
+    local span = (d.dusk - d.dawn) % 2400
+    if not d.day then span = 2400 - span end
+    local length = d.day and s["Day Length"] or s["Night Length"]
+    local rate = s["Time Speed"] / 60 * span / length
+    local target = d.day and d.dusk or d.dawn
+    return { day = d.day, rate = rate, dawn = d.dawn, dusk = d.dusk, span = span, minutes = d.minutes,
+             seconds = math.max(1, math.ceil(((target - d.tod) % 2400) / rate - 1e-9)) }
+end
+
+local function realTime(phase)
+    step(phase .. ": to the morning", function()
+        local s, d = sky(), skyDay()
+        if not check(s ~= nil and d ~= nil, "SKY %s live sky with Dawn/Dusk Time", phase) then return end
+        s["Time of Day"] = (d.dawn + 100) % 2400
+        say("FORCE %s Time of Day -> %.2f", phase, s["Time of Day"])
+    end)
+    setMode(phase, "RealTime")
+    step(phase .. ": real day check", function()
+        local st, r, ist = state(), skyReal(), iconState()
+        local v = secondsOfText(st.text)
+        say("STATE %s-day %s | sky day=%s rate=%s seconds=%s | icon %s", phase, stateText(st), tostring(r and r.day), tostring(r and r.rate), tostring(r and ms(r.seconds)), iconText(ist))
+        check(r ~= nil and r.day and v ~= nil and math.abs(v - r.seconds) <= 2 and ist.drawn and ist.tex ~= S.clockTex,
+            "REALDAY %s text %s is the real time to dusk (sky says %s), beside an icon", phase, tostring(st.text), r and ms(r.seconds) or "?")
+    end)
+    toSky(phase .. "-day")
+    shot(phase .. "-day")
+    realDrop(phase, 120)
+    step(phase .. ": near dusk", function()
+        local s, r = sky(), skyReal()
+        if not check(s ~= nil and r ~= nil and r.day, "SKY %s live sky by day", phase) then return end
+        s["Time of Day"] = (r.dusk - r.rate * 6) % 2400
+        say("FORCE %s Time of Day -> %.2f (6 s before dusk %.2f)", phase, s["Time of Day"], r.dusk)
+        local preMin, preTex, zero = nil, nil, false
+        return function()
+            local st, r2, ist = state(), skyReal(), iconState()
+            local v = secondsOfText(st.text)
+            if v == 0 then zero = true end
+            if r2 and r2.day then
+                if v and v <= 10 then preMin, preTex = v, ist.tex end
+                return false
+            end
+            if not (r2 and v and preTex and ist.drawn and ist.tex ~= preTex) then return false end
+            say("STATE %s-flip %s | sky seconds=%s | icon %s | before: %s", phase, stateText(st), ms(r2.seconds), iconText(ist), ms(preMin))
+            check(not zero and preMin <= 3 and math.abs(v - r2.seconds) <= 2 and math.abs(v - math.ceil(r2.span / r2.rate)) <= 5,
+                "REALFLIP %s %s before dusk, then the icon changed and %s of a whole night (sky says %s of %d s), never 0:00", phase, ms(preMin), tostring(st.text), ms(r2.seconds), math.ceil(r2.span / r2.rate))
+            return true
+        end, 25, phase .. " the flip"
+    end)
+    toSky(phase .. "-flip")
+    shot(phase .. "-flip")
+    step(phase .. ": stop the sky", function()
+        local s = sky()
+        if not check(s ~= nil, "SKY %s live sky found", phase) then return end
+        S.saved = s["Animate Time of Day"]
+        s["Animate Time of Day"] = false
+        local t = os.clock()
+        say("FORCE %s Animate Time of Day %s -> false", phase, tostring(S.saved))
+        return function()
+            local st, r, ist = state(), skyReal(), iconState()
+            local got = minutesOfText(tostring(st.text):match("^(%d+:%d%d) ||$"))
+            if not (got and r and ist.drawn) then return false end
+            check(math.abs(got - r.minutes) <= 1 and os.clock() - t <= 3, "REALPAUSE %s text %s after %.1f s is the game time (sky says %s) with the marker", phase, st.text, os.clock() - t, hm(r.minutes))
+            return true
+        end, 10, phase .. " the pause marker"
+    end)
+    shot(phase .. "-stopped")
+    step(phase .. ": start the sky", function()
+        local s = sky()
+        if not check(s ~= nil, "SKY %s live sky found", phase) then return end
+        s["Animate Time of Day"] = S.saved
+        local t = os.clock()
+        say("RESTORE %s Animate Time of Day -> %s", phase, tostring(S.saved))
+        return function()
+            local st, r = state(), skyReal()
+            local v = secondsOfText(st.text)
+            if not (v and r and math.abs(v - r.seconds) <= 2) then return false end
+            check(os.clock() - t <= 3, "REALRESUME %s the real-time countdown %s is back after %.1f s", phase, st.text, os.clock() - t)
+            return true
+        end, 10, phase .. " the real countdown returns"
+    end)
+    -- Long enough after the restart for the measured rate (2 s ignored, 10 s of samples): the clock's RATE line.
+    settleFor(phase .. " measure", 15)
+end
+
 local function bothModes(phase, mapPart)
     -- Time mode first (the setting's default), then Daylight by setFor, then back to Time.
     timeModeChecks(phase .. "-time")
@@ -1119,6 +1252,7 @@ local function buildDaylight()
     noCountdown("d1-stopped-animate", "Animate Time of Day", false, true)
     noCountdown("d1-stopped-speed", "Time Speed", 0, true)
     noCountdown("d1-equal-times", "Dusk Time", nil, false)
+    realTime("d1-real")
     setMode("d1", "Time")
     timeModeChecks("d1-back")
 end
@@ -1174,9 +1308,9 @@ if not build then
     return
 end
 build()
--- The daylight scenarios change the clock's mode through core.settings, so the driver connects as a dependent of its own
--- (the other scenarios never connect: no-core and old-core run without it).
-if SCENARIO == "daylight" or SCENARIO == "daylight-bunker" then
+-- The daylight and pair-client scenarios change the clock's mode through core.settings, so the driver connects as a
+-- dependent of its own (the other scenarios never connect: no-core and old-core run without it).
+if SCENARIO == "daylight" or SCENARIO == "daylight-bunker" or SCENARIO == "pair-client" then
     local modsRoot = scriptDir:match("^(.*)[/\\][^/\\]+[/\\][Ss]cripts$") or "."
     package.path = package.path .. ";" .. modsRoot .. "/" .. CORE .. "/Scripts/?.lua"
     local okC, client = pcall(require, CORE:lower() .. ".client")
