@@ -335,6 +335,33 @@ do
     eq(freed, 2, "handles: both freed on forget")
 end
 
+-- ---------------------------------------------------------------- readRate (daylight story 2)
+do
+    time.useHandles(nil, nil, nil)
+    local live = {}
+    time.useHandles(function(o) live[#live + 1] = o; return #live end, function(h) return live[h] end, function(h) live[h] = nil end)
+    time.forget()
+    local sky = newSky("/Game/Maps/R.R:PersistentLevel.Ultra_Dynamic_Sky_C_0", 1000)
+    sky["Animate Time of Day"], sky["Time Speed"], sky["Use System Time"] = true, 1.5, false
+    sky["Simulate Real Sun"], sky["Day Length"], sky["Night Length"] = false, 10, 20
+    firstSky = sky
+    local r = time.readRate()
+    ok(r.animate == true and r.speed == 1.5 and r.system == false and r.simulate == false and r.dayLength == 10 and r.nightLength == 20,
+        "readRate: the six values")
+    sky["Day Length"] = 30
+    eq(time.readRate().dayLength, 30, "readRate: read live")
+    time.forget()
+    firstSky = setmetatable({}, { __index = function(_, k)
+        if k == "IsValid" then return function() return true end end
+        if k == "GetFullName" then return function() return "X /Game/Maps/R.R:PersistentLevel.Bad_1" end end
+        error("boom")
+    end })
+    local okR, t = pcall(time.readRate)
+    ok(okR and next(t) == nil, "readRate: a read that throws gives an empty table")
+    time.forget(); firstSky = nil
+    ok(next(time.readRate()) == nil, "readRate: no sky gives an empty table")
+end
+
 -- hmFromTod is the decompiled formula: compare with it over a dense sweep of Time of Day.
 do
     local bad = 0

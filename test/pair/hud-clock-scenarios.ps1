@@ -6,7 +6,8 @@
   A -ScenarioFile for pair.ps1: dot-sourced by it after its own pair-scenarios.ps1, in the same shape, and adds
   clock-client to its $PairScenarios (the last lines of this file).
     clock-client  B (VM, client) = Nucleus + HudClockDriver "pair-client" + HudClock: once in the host's match, B samples its
-                  clock's text and its own sky every 50 ms for 120 s (PAIRSUM). The host replicates Time of Day once a
+                  clock's text and its own sky every 50 ms for 120 s (PAIRSUM), then switches the clock to RealTime and
+                  checks its countdown against 60 s of wall clock (daylight story 2). The host replicates Time of Day once a
                   second and B's OnRep snaps to it with no smoothing, so B's sky can step back a little; the clock
                   holds back a step back of 1-2 minutes, so B's text must never go back.
                   A (host) = unmodded (PairDriver and JoinLog only, pair.ps1's own).
@@ -43,7 +44,7 @@ function Get-ClockStage {
 
 $script:ClockPairScenarios = @{
     'clock-client' = @{
-        Summary = 'HudClock on a client (story 5): B (VM, modded) samples its clock text and its replicated sky every 50 ms for 120 s; the text must never step back (the 1-2 minute hold-back), A (host) unmodded'
+        Summary = 'HudClock on a client (story 5): B (VM, modded) samples its clock text and its replicated sky every 50 ms for 120 s; the text must never step back (the 1-2 minute hold-back); then its real-time countdown over 60 s, A (host) unmodded'
         VMSetup = {
             $s = Get-ClockStage
             Restore-VMBaseline
@@ -62,14 +63,14 @@ $script:ClockPairScenarios = @{
         AfterJoin = {
             Save-ShotAt -Seconds 60 -Name 'clock' -Expect 'B in the match with the clock (HH:MM) in the HUD''s top-right corner'
         }
-        PlaySec = 240; LobbyMinutes = 1
+        PlaySec = 360; LobbyMinutes = 2 # 1 minute raced a slow join: B came in after the start, as a spectator without a HUD
         Check = {
             if ($result -and -not $result.Joined) { return [ordered]@{ Verdict = 'FAIL'; Note = "not judged: B never joined (pair outcome: $($result.Outcome))" } }
             if (-not ($vmLogPath -and (Test-Path $vmLogPath))) { return [ordered]@{ Verdict = 'FAIL'; Note = "no VM log ($vmLogPath)" } }
             $out = & pwsh -NoProfile -NonInteractive -File (Join-Path $ClockRepo 'check.ps1') -Log $vmLogPath -Scenario 'pair-client' -Target vm 2>&1 | Out-String
             [ordered]@{
                 Verdict = $(if ($LASTEXITCODE -eq 0) { 'PASS' } else { 'FAIL' })
-                Pair = @($out -split "`r?`n" | Where-Object { $_ -match 'PAIR|PAIRSUM' })
+                Pair = @($out -split "`r?`n" | Where-Object { $_ -match 'PAIR|PAIRSUM|RATE|REALDROP' })
                 Failures = @($out -split "`r?`n" | Where-Object { $_ -match '^FAIL' })
             }
         }

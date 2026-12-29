@@ -135,7 +135,7 @@ local function newCore(o)
             watch = function(fn) W.watchers[#W.watchers + 1] = fn return #W.watchers end,
         }
     end
-    if o.clock ~= false then core.clock = { micros = function() now = now + 25 return now end } end
+    if o.clock ~= false then core.clock = { micros = o.micros or function() now = now + 25 return now end } end
     return core
 end
 local function tick(n) for _ = 1, (n or 1) do W.loops[1].fn() end end
@@ -897,6 +897,173 @@ do -- Equal dawn and dusk: the time and the clock icon at once, one WARN, in a m
     tick(3)
     eq(w.shown(), TIME, "dawn == dusk: HH:MM with the clock icon")
     eq(#lines("WARN daylight unusable"), 1, "dawn == dusk: one WARN")
+end
+
+-- ---------------------------------------------------------------- real time (daylight story 2)
+local SHOWN_STUCK = " ||"
+-- A RealTime clock on the stock sky (2 units a second) in a clock the test drives: run(seconds) moves the sky at
+-- w.rate units a second, one tick each 250 ms.
+local function realWorld(over)
+    boot()
+    local w = { t = 0, rate = 2 }
+    local core = newCore{ mode = "RealTime", micros = function() return math.floor(w.t * 1e6) end }
+    local I = withImage(core)
+    connect(core)
+    W.sky = daySky(1400, 600, 1800)
+    for k, v in pairs{ ["Animate Time of Day"] = true, ["Time Speed"] = 1.0, ["Use System Time"] = false,
+                       ["Simulate Real Sun"] = false, ["Day Length"] = 10, ["Night Length"] = 10 } do W.sky[k] = v end
+    for k, v in pairs(over or {}) do W.sky[k] = v end
+    W.gs = newState(true)
+    tick()
+    local textH = next(core.ui.els)
+    w.core = core
+    w.shown = function() return core.ui.els[textH].text end
+    w.icon = function() return I.els[I.h].file end
+    w.run = function(seconds)
+        for _ = 1, math.floor(seconds * 4 + 0.5) do
+            w.t = w.t + 0.25
+            W.sky["Time of Day"] = (W.sky["Time of Day"] + w.rate * 0.25) % 2400
+            tick()
+        end
+    end
+    return w
+end
+
+do -- M1-M3: M:SS from the sky's settings at once, the icon of what is coming, the flip.
+    local w = realWorld()
+    eq(#lines("^%[HudClock%] MODE RealTime$"), 1, "real: MODE line")
+    eq(w.shown(), "3:20", "M1: day, 3:20 at the first tick")
+    eq(w.icon(), "Icons/moon.png", "M1: the moon")
+    w.run(20)
+    eq(w.shown(), "3:00", "real: drops by the elapsed seconds")
+    W.sky["Time of Day"] = 2300; w.run(0); w.t = w.t + 0.25; tick()
+    eq(w.shown(), "5:50", "M2: night around midnight")
+    eq(w.icon(), "Icons/sun.png", "M2: the sun")
+    W.sky["Time of Day"] = 1799.9; w.t = w.t + 0.25; tick()
+    eq(w.shown(), "0:01", "M3: just before dusk")
+    eq(w.icon(), "Icons/moon.png", "M3: still the moon")
+    W.sky["Time of Day"] = 1800; w.t = w.t + 0.25; tick()
+    eq(w.shown(), "10:00", "M3: the whole night")
+    eq(w.icon(), "Icons/sun.png", "M3: the sun")
+    eq(#lines("ICON sun %(10:00 until dawn%)"), 1, "M3: the flip logged")
+    eq(#lines("using the measured rate"), 0, "no disagreement line")
+end
+
+do -- M4: unequal halves
+    local w = realWorld{ ["Day Length"] = 20 }
+    w.rate = 1
+    eq(w.shown(), "6:40", "M4: a 20 min day at 1 unit a second")
+end
+
+for _, c in ipairs{ { "animate off", "Animate Time of Day", false, true }, { "speed 0", "Time Speed", 0, 1.0 } } do -- M5
+    local w = realWorld()
+    w.run(5)
+    W.sky[c[2]] = c[3]; w.rate = 0
+    w.t = w.t + 0.25; tick()
+    eq(w.shown(), "3:54" .. SHOWN_STUCK, "M5 " .. c[1] .. ": the game-time countdown and the marker at once")
+    eq(w.icon(), "Icons/moon.png", "M5 " .. c[1] .. ": the icon stays")
+    w.run(30)
+    eq(w.shown(), "3:54" .. SHOWN_STUCK, "M5 " .. c[1] .. ": no 10 s fallback to the time")
+    eq(#lines("daylight stopped"), 0, "M5 " .. c[1] .. ": no WARN")
+    W.sky[c[2]] = c[4]; w.rate = 2
+    w.run(0.25)
+    eq(w.shown(), "3:15", "M5 " .. c[1] .. ": the real countdown returns at once")
+end
+
+do -- M6: Time of Day not advancing
+    local w = realWorld()
+    w.run(5)
+    w.rate = 0
+    w.run(1.75)
+    eq(w.shown(), "3:15", "M6: under 2 s the countdown stays")
+    w.run(0.25)
+    eq(w.shown(), "3:54" .. SHOWN_STUCK, "M6: 2 s unchanged: the marker")
+    w.rate = 2
+    w.run(0.25)
+    eq(w.shown(), "3:15", "M6: moving again: the real countdown at once")
+end
+
+for i, c in ipairs{ { "Day Length", 0 }, { "Day Length", -5 }, { "Day Length", 0 / 0 }, { "Simulate Real Sun", true }, { "Use System Time", true },
+                    { "Time Speed", -1 } } do -- M7
+    local w = realWorld{ [c[1]] = c[2] }
+    ok(w.shown() == "3:54" or w.shown() == "4:00", "M7 " .. i .. ": no rate: game-time H:MM, no marker", w.shown())
+    w.run(13)
+    ok(w.shown():match("^3:0%d$") ~= nil, "M7 " .. i .. ": the measured rate then gives M:SS", w.shown())
+    eq(#lines("using the measured rate"), 0, "M7 " .. i .. ": no disagreement line")
+    eq(#lines("WARN"), 0, "M7 " .. i .. ": no error or warning")
+end
+
+do -- M8: the measured rate disagrees: used, one INFO line per match.
+    local w = realWorld()
+    w.rate = 4
+    w.run(13)
+    eq(#lines("^%[HudClock%] RATE the sky's time runs at 4%.0000 units a second, its settings say 2%.0000; using the measured rate$"), 1, "M8: one INFO line naming both")
+    eq(w.shown(), "1:27", "M8: the measured rate counts: (1800 - 1452) / 4")
+    W.sky["Time of Day"] = 700; w.run(20)
+    eq(#lines("using the measured rate"), 1, "M8: still one line after a restart")
+    W.loadMapHooks[1](); W.sky["Time of Day"] = 700; w.run(20)
+    eq(#lines("using the measured rate"), 2, "M8: once per match")
+end
+
+do -- M9: jumps, a flip and a speed change: no false INFO line.
+    local w = realWorld()
+    w.run(15)
+    W.sky["Time of Day"] = W.sky["Time of Day"] + 100; w.run(15)
+    W.sky["Time of Day"] = 1798; w.run(15)
+    W.sky["Time Speed"] = 0.5
+    w.run(1.5) -- the sky still runs at the old rate (its cache)
+    w.rate = 1
+    w.run(20)
+    W.sky["Time of Day"] = 800; w.run(15)
+    eq(#lines("using the measured rate"), 0, "M9: no false INFO line")
+    eq(w.shown(), "16:25", "M9: the new rate counts: (1800 - 815) / 1")
+end
+
+do -- the DEBUG RATE line, once a window
+    boot{ dev = "return { debug = true }" }
+    local t = 0
+    local core = newCore{ mode = "RealTime", micros = function() return math.floor(t * 1e6) end }
+    connect(core)
+    W.sky = daySky(700, 600, 1800)
+    for k, v in pairs{ ["Animate Time of Day"] = true, ["Time Speed"] = 1.0, ["Use System Time"] = false,
+                       ["Simulate Real Sun"] = false, ["Day Length"] = 10, ["Night Length"] = 10 } do W.sky[k] = v end
+    for _ = 1, 100 do t = t + 0.25; W.sky["Time of Day"] = W.sky["Time of Day"] + 0.5; tick() end
+    eq(#lines("^%[HudClock%] DEBUG RATE computed=2%.0000 measured=2%.0000$"), 1, "RATE: one DEBUG line once measured")
+end
+
+do -- M10: a client's snap: a rise of 1-2 s in the same half is held, more shows.
+    local w = realWorld()
+    w.run(1)
+    eq(w.shown(), "3:19", "M10: before the snap")
+    W.sky["Time of Day"] = 1398.5 -- 3:21
+    w.rate = 0; w.run(0.25)
+    eq(w.shown(), "3:19", "M10: a rise of 2 s is held")
+    W.sky["Time of Day"] = 1394; w.run(0.25)
+    eq(w.shown(), "3:23", "M10: a rise of 4 s shows")
+end
+
+do -- M11: dawn == dusk: the time with the clock icon.
+    local w = realWorld()
+    W.sky["Dusk Time"] = 600
+    w.run(1)
+    eq(w.shown(), "14:01", "M11: the time")
+    eq(w.icon(), "Icons/clock.png", "M11: the clock icon")
+    eq(#lines("WARN daylight unusable"), 1, "M11: one WARN")
+end
+
+do -- Without core.clock the ticks are the clock; a mode change forgets the measurement.
+    boot()
+    local core = newCore{ mode = "RealTime", clock = false }
+    connect(core)
+    W.sky = daySky(700, 600, 1800)
+    W.sky["Animate Time of Day"], W.sky["Time Speed"], W.sky["Use System Time"] = true, 1.0, true
+    local textH
+    for _ = 1, 60 do W.sky["Time of Day"] = W.sky["Time of Day"] + 0.5; tick(); textH = textH or next(core.ui.els) end
+    ok(core.ui.els[textH].text:match("^8:%d%d$") ~= nil, "no core.clock: measured from ticks", core.ui.els[textH].text)
+    W.watchers[1]("mode", "Daylight"); tick()
+    W.watchers[1]("mode", "RealTime"); tick()
+    ok(core.ui.els[textH].text:match("^10:%d%d$") ~= nil, "mode change: the game time again until measured", core.ui.els[textH].text)
+    eq(#lines("mode changed"), 0, "RealTime is a valid mode")
 end
 
 loadfile = realLoadfile

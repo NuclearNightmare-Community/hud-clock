@@ -10,7 +10,8 @@
   speed (story 5) the text's steps at Fast and Normal from the driver's SPEEDSUM lines: at least 90% of the changes
   +1 minute, none of 3 or more, none backwards; for pair-client (story 5, B's log from a pair run,
   test/pair/hud-clock-scenarios.ps1) the client's text steps from the PAIRSUM line: none backwards, none of 3 or more,
-  at least 90% +1, with the sky's own steps back reported.
+  at least 90% +1, with the sky's own steps back reported. For daylight and pair-client also every RATE line's measured
+  rate within 5% of the computed one (daylight story 2).
   Exit code 1 when any check fails; otherwise prints "All checks passed."
   Scenarios: match, step5, rebuild, no-core, old-core, measure, cost, speed (run.ps1 drives them), pair-client (B's log
   from a pair run, test/pair/hud-clock-scenarios.ps1), and hand (a log from the
@@ -147,6 +148,9 @@ $expect = @{
     'pair-client' = $driven + @(
         "\[$D\] OK MATCHES pair ", "\[$D\] OK MATCHES pair-end ", "\[$D\] OK ONE pair exactly one"
         "#1|\[$D\] PAIRSUM "
+        # Daylight story 2: the client's real-time countdown; the clock's RATE lines are judged below.
+        "\[$C\] SETTING mode=RealTime\s*$", "\[$D\] OK SETFOR pair mode=RealTime ", "\[$D\] OK REALDROP pair-real "
+        "!\[$C\] RATE the sky's time runs"
     )
     # Daylight story 1: Time mode (clock icon), Daylight through core.settings (countdown to dusk), the flip to night with
     # the countdown wrapping to dawn, then Time again. Story 5: the icon is what is coming (moon by day, sun by night); the
@@ -165,6 +169,11 @@ $expect = @{
         "\[$D\] OK HOLD d1-stopped-speed ", "\[$D\] OK STOPPED d1-stopped-speed ", "\[$D\] OK RESUMED d1-stopped-speed "
         "\[$D\] OK STOPPED d1-equal-times ", "\[$D\] OK RESUMED d1-equal-times "
         "\[$D\] SHOT d1-stopped-animate", "\[$D\] SHOT d1-stopped-speed", "\[$D\] SHOT d1-equal-times"
+        # Daylight story 2: RealTime mode. The clock's RATE lines are judged below.
+        "\[$C\] SETTING mode=RealTime\s*$", "\[$D\] OK SETFOR d1-real mode=RealTime "
+        "\[$D\] OK REALDAY d1-real ", "\[$D\] OK REALDROP d1-real ", "\[$D\] OK REALFLIP d1-real ", "\[$D\] OK REALPAUSE d1-real ", "\[$D\] OK REALRESUME d1-real "
+        "\[$D\] SHOT d1-real-day", "\[$D\] SHOT d1-real-flip", "\[$D\] SHOT d1-real-stopped"
+        "!\[$C\] RATE the sky's time runs"
         # One line each, and the stopped one only from the first forced stop on: not in the menu, the lobby or the match.
         "#1|\[$C\] WARN daylight stopped \("
         "\[$C\] WARN daylight stopped \('Animate Time of Day' is false\); showing the time instead"
@@ -215,6 +224,14 @@ function IndexOf([string] $p) { for ($i = 0; $i -lt $lines.Count; $i++) { if ($l
 if ($Scenario -eq 'daylight') {
     $iw, $if = (IndexOf "\[$C\] WARN daylight stopped "), (IndexOf "\[$D\] FORCE d1-stopped-animate ")
     if ($if -ge 0 -and $iw -gt $if) { Pass 'the stopped WARN comes after the first forced stop' } else { Fail "the stopped WARN comes after the first forced stop (WARN at line $iw, FORCE at line $if)" }
+}
+if ($Scenario -in 'daylight', 'pair-client') {
+    # Daylight story 2: every measured rate agrees with the one computed from the sky's settings (on a client, from the
+    # replicated copies, so this also says they give the host's rate).
+    $rates = @($lines | Where-Object { $_ -match "\[$C\] DEBUG RATE " })
+    $off = @($rates | Where-Object { -not ($_ -match 'RATE computed=([\d.]+) measured=([\d.]+)\s*$' -and [math]::Abs([double]$Matches[2] - [double]$Matches[1]) -le 0.05 * [double]$Matches[1]) })
+    $label = "RATE: $($rates.Count) measured rate(s), each within 5% of the computed one$(if ($off) { ': not ' + (($off | ForEach-Object { $_ -replace '^.*DEBUG RATE ', '' }) -join '; ') })"
+    if ($rates.Count -and -not $off) { Pass $label } else { Fail $label }
 }
 if ($Scenario -in 'match', 'step5', 'rebuild', 'hand', 'speed', 'pair-client') {
     # Story 1 AC 1: READY after CONNECT ok.
