@@ -4,6 +4,16 @@ All notable changes to HUD Clock are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
+### Added
+
+- Mode has a third value, `RealTime`, shown as Daylight (real time): the real minutes and seconds left until dusk or dawn beside the moon or sun, computed from the sky's own settings and checked against the measured rate; `||` after the game-time countdown while the sky stands still. `Daylight` is now labelled Daylight (game time). For players: HUD Clock can now show how many real minutes and seconds are left until it gets dark or light.
+
+### Changed
+
+- The clock's digits and icon have a dark shadow in the Nightmare theme (Nucleus `style.shadow`); needs Nucleus 0.58.0. For players: HUD Clock is easier to read over a bright sky or snow in the Nightmare theme.
+
 ## [0.7.0] - 2026-12-27
 
 ### Changed

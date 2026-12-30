@@ -4,7 +4,7 @@
   "displayName": "HUD Clock",
   "description": "Shows the in-game time on your HUD during a map.",
   "categories": ["ui", "qol"],
-  "version": "0.7.0",
+  "version": "0.8.0",
   "scope": "client",
   "game": { "version": "V8.3.8", "build": "27470737", "unverified": "allow" },
   "ue4ss": "v3.0.1-1181-g83330635",
